@@ -121,9 +121,9 @@ dependencies = [
 
 [[package]]
 name = "anyhow"
-version = "1.0.104"
+version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
+checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "argon2"
@@ -268,7 +268,7 @@ dependencies = [
  "rand_core 0.9.5",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "snow",
  "static_assertions",
  "strum 0.28.0",
@@ -751,7 +751,7 @@ dependencies = [
  "rand 0.9.5",
  "reqwest",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "sqlx",
  "tokio",
  "tracing",
@@ -1157,7 +1157,7 @@ checksum = "6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de"
 dependencies = [
  "curve25519-dalek",
  "ed25519",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "subtle",
  "zeroize",
 ]
@@ -2459,7 +2459,7 @@ dependencies = [
  "rand 0.9.5",
  "rand_core 0.9.5",
  "serde",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "static_assertions",
  "subtle",
  "thiserror 2.0.21",
@@ -2484,7 +2484,7 @@ dependencies = [
  "rand 0.9.5",
  "rand_core 0.9.5",
  "serde",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "signal-crypto 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.99.0)",
  "static_assertions",
  "subtle",
@@ -2503,7 +2503,7 @@ dependencies = [
  "libsignal-debug 0.1.0",
  "log",
  "rand 0.9.5",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "subtle",
  "thiserror 2.0.21",
  "uuid",
@@ -2522,7 +2522,7 @@ dependencies = [
  "libsignal-debug 0.99.0",
  "log",
  "rand 0.9.5",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "subtle",
  "thiserror 2.0.21",
  "uuid",
@@ -2559,7 +2559,7 @@ dependencies = [
  "itertools 0.15.0",
  "prost",
  "prost-build",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "zerocopy",
 ]
 
@@ -2598,7 +2598,7 @@ dependencies = [
  "rand_distr",
  "serde",
  "serde_with",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "signal-crypto 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.3)",
  "static_assertions",
  "strum 0.28.0",
@@ -2669,7 +2669,7 @@ dependencies = [
  "scopeguard",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "signal-crypto 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.99.0)",
  "static_assertions",
  "strum 0.28.0",
@@ -2767,7 +2767,7 @@ dependencies = [
  "rand 0.9.5",
  "rayon",
  "serde",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "signal-crypto 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.3)",
  "spqr 1.7.0",
  "subtle",
@@ -2806,7 +2806,7 @@ dependencies = [
  "rand 0.9.5",
  "rayon",
  "serde",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "signal-crypto 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.99.0)",
  "spqr 1.5.3",
  "subtle",
@@ -2848,7 +2848,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "signal-crypto 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.99.0)",
  "thiserror 2.0.21",
  "tokio",
@@ -2873,7 +2873,7 @@ dependencies = [
  "protobuf-codegen",
  "rand 0.9.5",
  "rand_core 0.9.5",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "strum 0.28.0",
  "subtle",
 ]
@@ -2891,7 +2891,7 @@ dependencies = [
  "protobuf-codegen",
  "rand 0.9.5",
  "rand_core 0.9.5",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "signal-crypto 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.99.0)",
  "strum 0.28.0",
  "subtle",
@@ -3418,7 +3418,7 @@ source = "git+https://github.com/signalapp/libsignal?tag=v0.108.3#b2f93b8acc9026
 dependencies = [
  "curve25519-dalek",
  "hmac 0.13.0",
- "sha2 0.11.1",
+ "sha2 0.11.2",
 ]
 
 [[package]]
@@ -3428,7 +3428,7 @@ source = "git+https://github.com/signalapp/libsignal?tag=v0.99.0#439f035d9cfd7ef
 dependencies = [
  "curve25519-dalek",
  "hmac 0.13.0",
- "sha2 0.11.1",
+ "sha2 0.11.2",
 ]
 
 [[package]]
@@ -3543,7 +3543,7 @@ dependencies = [
  "scraper",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -4450,9 +4450,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.1"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19"
+checksum = "5b0e5c7d67bc53f435386b2130fdc900488c5703770f6d8a4633060e34288a27"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -4500,7 +4500,7 @@ dependencies = [
  "rand_chacha",
  "rand_core 0.9.5",
  "sha1 0.11.0",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "subtle",
  "thiserror 2.0.21",
  "zeroize",
@@ -4526,7 +4526,7 @@ dependencies = [
  "rand_chacha",
  "rand_core 0.9.5",
  "sha1 0.11.0",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "subtle",
  "thiserror 2.0.21",
  "zeroize",
@@ -4644,7 +4644,7 @@ dependencies = [
  "prost-build",
  "rand 0.9.5",
  "rand_core 0.9.5",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "sorted-vec",
  "thiserror 2.0.21",
 ]
@@ -4665,7 +4665,7 @@ dependencies = [
  "prost-build",
  "rand 0.9.5",
  "rand_core 0.9.5",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "sorted-vec",
  "thiserror 2.0.21",
 ]
@@ -4722,7 +4722,7 @@ dependencies = [
  "percent-encoding",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "smallvec",
  "thiserror 2.0.21",
  "tokio",
@@ -4760,7 +4760,7 @@ dependencies = [
  "quote",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "sqlx-core",
  "sqlx-mysql",
  "sqlx-postgres",
@@ -4791,7 +4791,7 @@ dependencies = [
  "percent-encoding",
  "serde",
  "sha1 0.11.0",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "sqlx-core",
  "thiserror 2.0.21",
  "tracing",
@@ -4824,7 +4824,7 @@ dependencies = [
  "rand 0.10.4",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "smallvec",
  "sqlx-core",
  "stringprep",
@@ -5542,7 +5542,7 @@ dependencies = [
  "prost",
  "prost-build",
  "rand 0.9.5",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "signal-crypto 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.3)",
  "subtle",
  "thiserror 2.0.21",
@@ -5562,7 +5562,7 @@ dependencies = [
  "prost",
  "prost-build",
  "rand 0.9.5",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "signal-crypto 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.99.0)",
  "subtle",
  "thiserror 2.0.21",
@@ -6220,7 +6220,7 @@ dependencies = [
  "poksho 0.7.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.3)",
  "rayon",
  "serde",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "subtle",
  "thiserror 2.0.21",
 ]
@@ -6238,7 +6238,7 @@ dependencies = [
  "poksho 0.7.0 (git+https://github.com/signalapp/libsignal?tag=v0.99.0)",
  "rayon",
  "serde",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "subtle",
  "thiserror 2.0.21",
 ]
@@ -6266,7 +6266,7 @@ dependencies = [
  "rayon",
  "serde",
  "sha1 0.11.0",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "static_assertions",
  "subtle",
  "thiserror 2.0.21",
@@ -6296,7 +6296,7 @@ dependencies = [
  "rand 0.9.5",
  "rayon",
  "serde",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "static_assertions",
  "subtle",
  "thiserror 2.0.21",
