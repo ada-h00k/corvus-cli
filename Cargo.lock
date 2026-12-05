@@ -742,7 +742,7 @@ dependencies = [
  "futures",
  "hmac 0.13.0",
  "libsignal-account-keys 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.3)",
- "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.3)",
+ "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.7)",
  "libsignal-message-backup",
  "mime_guess",
  "presage",
@@ -1202,7 +1202,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2500,7 +2500,26 @@ dependencies = [
  "curve25519-dalek",
  "derive_more",
  "displaydoc",
- "libsignal-debug 0.1.0",
+ "libsignal-debug 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.3)",
+ "log",
+ "rand 0.9.5",
+ "sha2 0.11.1",
+ "subtle",
+ "thiserror 2.0.21",
+ "uuid",
+ "x25519-dalek",
+ "zerocopy",
+]
+
+[[package]]
+name = "libsignal-core"
+version = "0.1.0"
+source = "git+https://github.com/signalapp/libsignal?tag=v0.108.7#68ba4f58a6c41553ac31c955d34d961b181e062b"
+dependencies = [
+ "curve25519-dalek",
+ "derive_more",
+ "displaydoc",
+ "libsignal-debug 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.7)",
  "log",
  "rand 0.9.5",
  "sha2 0.11.1",
@@ -2534,6 +2553,14 @@ dependencies = [
 name = "libsignal-debug"
 version = "0.1.0"
 source = "git+https://github.com/signalapp/libsignal?tag=v0.108.3#b2f93b8acc90268ebf31a9e225b6e59b4dd7693c"
+dependencies = [
+ "cfg-if",
+]
+
+[[package]]
+name = "libsignal-debug"
+version = "0.1.0"
+source = "git+https://github.com/signalapp/libsignal?tag=v0.108.7#68ba4f58a6c41553ac31c955d34d961b181e062b"
 dependencies = [
  "cfg-if",
 ]
@@ -2760,7 +2787,7 @@ dependencies = [
  "itertools 0.15.0",
  "libcrux-ml-kem",
  "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.3)",
- "libsignal-debug 0.1.0",
+ "libsignal-debug 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.3)",
  "log",
  "prost",
  "prost-build",
@@ -3793,7 +3820,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4093,7 +4120,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4106,7 +4133,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4164,7 +4191,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs 0.26.11",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4185,7 +4212,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs 1.0.12",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4496,7 +4523,7 @@ dependencies = [
  "hpke-rs",
  "hpke-rs-crypto",
  "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.3)",
- "libsignal-debug 0.1.0",
+ "libsignal-debug 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.3)",
  "rand_chacha",
  "rand_core 0.9.5",
  "sha1 0.11.0",
@@ -5033,7 +5060,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5822,7 +5849,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5915,15 +5942,6 @@ name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
-dependencies = [
- "windows-targets 0.52.6",
-]
-
-[[package]]
-name = "windows-sys"
-version = "0.59.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
 dependencies = [
  "windows-targets 0.52.6",
 ]
