@@ -1,0 +1,12 @@
+#!/bin/sh
+# Strip Codebuff/Freebuff attribution from commit messages.
+#
+# Versioned hook: enable it per clone with
+#   git config core.hooksPath .githooks
+set -eu
+
+perl -0pi -e '
+  s/^\s*(?:🤖\s*)?Generated with (?:Code|Free)buff(?:\s*🤖)?\s*\n//gmi;
+  s/^\s*Co-Authored-By:\s*(?:Code|Free)buff\s*<[^>]*>\s*\n//gmi;
+  s/\n+\z/\n/;
+' -- "$1"
