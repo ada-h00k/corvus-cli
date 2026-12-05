@@ -1,5 +1,9 @@
 #!/bin/sh
-# Strip Codebuff/Freebuff attribution from commit messages.
+# Keep AI and placeholder identities out of commit history.
+#
+# Strips attribution lines (Codebuff, Freebuff, Claude) from the message and
+# refuses commits whose author/committer is a blocked placeholder identity.
+# A commit-msg hook cannot rewrite the author field itself, hence the refusal.
 #
 # Versioned hook: enable it per clone with
 #   git config core.hooksPath .githooks
@@ -7,6 +11,17 @@ set -eu
 
 perl -0pi -e '
   s/^\s*(?:🤖\s*)?Generated with (?:Code|Free)buff(?:\s*🤖)?\s*\n//gmi;
+  s/^\s*(?:🤖\s*)?Generated with Claude(?: Code)?\s*\n//gmi;
   s/^\s*Co-Authored-By:\s*(?:Code|Free)buff\s*<[^>]*>\s*\n//gmi;
+  s/^\s*Co-Authored-By:\s*(?:Corvus Patch|Z User|Claude(?: Code)?)\s*<[^>]*>\s*\n//gmi;
   s/\n+\z/\n/;
 ' -- "$1"
+
+for ident in "$(git var GIT_AUTHOR_IDENT)" "$(git var GIT_COMMITTER_IDENT)"; do
+  name=$(printf '%s\n' "$ident" | sed 's/ <.*//')
+  if printf '%s\n' "$name" | grep -Eiq '^(Corvus Patch|Z User|Claude( Code)?)$'; then
+    echo "commit-msg: refusing commit by blocked identity '$name'." >&2
+    echo "Set a real identity first: git config user.name / git config user.email" >&2
+    exit 1
+  fi
+done
