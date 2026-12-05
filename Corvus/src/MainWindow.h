@@ -1,0 +1,633 @@
+#pragma once
+
+#include "Appearance.h"
+#include "HistoryStore.h"
+#include "MediaGallery.h"
+#include "Model.h"
+#include "NotificationSettings.h"
+#include "GroupDialog.h"
+#include "SafetyNumber.h"
+#include "VoiceRecorder.h"
+#include "SignalCli.h"
+
+#include <QHash>
+#include <QMap>
+#include <QJsonArray>
+#include <QMainWindow>
+#include <QMediaPlayer>
+#include <QNetworkAccessManager>
+#include <QIcon>
+#include <QPixmap>
+#include <QPointer>
+#include <QToolButton>
+#include "MessageInput.h"
+#include <QSet>
+#include <QTimer>
+#include <QTemporaryDir>
+#include <functional>
+#include <memory>
+
+class ChatView;
+class QFrame;
+class EmojiPicker;
+class GiphyPicker;
+class MessageInput;
+class ProfilePage;
+class SettingsDialog;
+class Notifier;
+class SoundPlayer;
+class QAction;
+class QMenu;
+class QSystemTrayIcon;
+class QCloseEvent;
+class QDragEnterEvent;
+class QDropEvent;
+class QEvent;
+class QShowEvent;
+class QLabel;
+class QLineEdit;
+class QMimeData;
+class QNetworkReply;
+class QAudioOutput;
+class SpellChecker;
+class QListWidget;
+class QListWidgetItem;
+class QPushButton;
+class QToolButton;
+class QProgressBar;
+class QWidget;
+
+class MainWindow : public QMainWindow
+{
+    Q_OBJECT
+public:
+    MainWindow();
+
+    // Queue files for the next message (attach button, drag & drop, paste).
+    void addPendingFiles(const QStringList &files);
+    // Local per-chat mute (signal-cli does not report mute state): no notification, no sound.
+    void setMuted(const QString &key, bool muted);
+    // --- contact management (block, message requests, search)
+    void setBlocked(const QString &key, bool blocked); // signal-cli "block" / "unblock" + local state
+    void removeConversation(const QString &key);       // without confirmation (deleteConversation asks)
+    void blockContact(const QString &key);             // asks, then setBlocked(key, true)
+    void openMessageRequests();                        // accept / decline / block hidden contacts
+
+    // Closing the window hides it to the tray only if the tray icon is really there and enabled.
+    static bool shouldHideOnClose(bool trayVisible, bool closeToTray, bool quitting);
+    static bool shouldStartMinimizedInTray(bool trayVisible, bool startMinimizedInTray);
+    void showAtStartup();
+    void showAndActivate();
+
+protected:
+    void closeEvent(QCloseEvent *e) override;
+    void showEvent(QShowEvent *e) override;
+    bool event(QEvent *event) override;
+    void dragEnterEvent(QDragEnterEvent *e) override;
+    void dropEvent(QDropEvent *e) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    void positionExpandButton();
+    void updateSendButton();
+    void stepConversation(int delta);
+    void showSavedToast(const QString &path); // "Attachment saved · Show in folder"
+    void positionSavedToast();
+
+private slots:
+    void initialise();
+    void onEnvelope(const QJsonObject &env);
+    void onEnvelopeNow(const QJsonObject &env); // the actual handling of one envelope
+    // Catch-up staging: while the backlog arrives, incoming messages are collected and then
+    // processed newest first (the open chat first), so what is current shows up first. All other
+    // envelopes (reactions, edits, deletes, receipts ...) follow in their original order.
+    bool stageEnvelope(const QJsonObject &env); // true: taken over, false: handle it right away
+    void processStaged();
+    void flushStaged(); // everything staged and queued is handled now (before quitting / reconnecting)
+    int stagedCount() const { return int(m_stagedMessages.size() + m_stagedOther.size()); }
+    void updateBacklogTitle();
+    void onSelectionChanged(QListWidgetItem *item);
+    void sendMessage();
+    void forwardMessage(int idx);
+    void newConversation();
+    void linkDevice();
+    bool resetForFreshStart(); // after a re-link: old history file and account state go, an empty history is created
+    void reconnect();
+    void chooseExecutable();
+    void checkForUpdates();
+    void showAbout();
+    void changeHistoryProtection();
+    void openSettings(int page = 0); // SettingsDialog::Page
+    void applyAppearance(const Appearance &appearance);
+    void applyNotifications(const NotificationSettings &notify);
+    void syncSettingsDialog();
+    void showComposerPicker();
+    void configureGiphyApiKey();
+    void quitApplication();
+    void toggleWindow();
+    void activateConversation(const QString &key);
+
+private:
+    // --- setup / corvus-cli
+    bool ensureExecutable();
+    void showCliProblem(const QString &title, const SignalCli::Result &r);
+    void showUnsupportedBackend(const QString &reportedVersion);
+    void connectAccount();
+    void loadContactsAndGroups();
+    // Chat history the phone transferred while linking (synchronized start): replayed into
+    // the local store once, silently (no unread counters, notifications or receipts). While
+    // it runs a modal progress screen covers the window — like the official client — and
+    // the chats appear only once the import finished.
+    void startHistoryImportReplay();
+    void showImportScreen();
+    void closeImportScreen();
+    void finishHistoryImport();
+    void fetchHistoryBatch(qint64 cursor);
+    void onHistoryEnvelope(const QJsonObject &env);
+    void addHistoryMessage(const QString &key, Message m, const QString &title, bool group);
+    void setConnected(bool connected);
+
+    // --- encrypted history (Rust store)
+    QString historyPath() const;
+    bool unlockHistory();
+    void loadHistory(const QJsonArray &records);
+    QJsonArray allRecords() const;
+    void persist(const QJsonObject &record);
+    // A failed history write is never cosmetic: a rewrite that fails means a deletion
+    // or disappearing-message expiry left the old ciphertext in the history file,
+    // and a failed append loses the record entirely. Logs and warns the user.
+    void handleHistoryWriteError(int rc);
+    void learnName(const QString &key, const QString &name);
+    void setNickname(const QString &key, const QString &nickname);
+    void deleteConversation(const QString &key);
+    bool isEmptyGhost(const Conversation &c) const;
+    bool isHiddenChat(const Conversation &c) const;
+    void pruneEmptyChats();
+    void deleteMessage(int idx);
+    bool removeMessage(const QString &key, qint64 timestamp);
+
+    // --- model
+    struct PendingSend {
+        QString conversationKey;
+        qint64 temporaryTimestamp = 0;
+        Message message;
+        bool echoReceived = false;
+    };
+    void finalizePendingSend(const QString &id, qint64 timestamp, const Message *echo = nullptr);
+    void removePendingPreview(const PendingSend &pending);
+    Conversation &conv(const QString &key, const QString &title = QString(), bool group = false);
+    QString resolveKey(const QString &id) const;
+    bool isNoteToSelf(const QString &key) const; // key is our own account: the "Note to Self" chat
+    QString displayName(const QString &key) const;
+    void openMentionChat(const QString &id);
+    QString effectiveAuthor(const Conversation &c, const Message &m) const;
+    bool authorMatches(const Conversation &c, const Message &m, const QStringList &authors) const;
+    int findMessage(const Conversation &c, qint64 ts, const QStringList &authors) const;
+    bool addMessage(const QString &key, Message m, const QString &title = QString(), bool group = false);
+    bool applyReaction(const QString &key, qint64 ts, const QStringList &authors, const QString &reactor,
+                       const QString &emoji);
+    // --- Polls (like the official clients): vote by click, the author can end the poll early
+    bool supportsPolls() const; // corvus-cli version that knows the sendPoll* JSON-RPC methods
+    bool supportsContacts() const; // corvus-cli 1.5.0+ can send contact cards
+    void showAttachMenu();      // ➕ button: the official clients' attach menu (photos, files, contacts, polls)
+    void sendContactCard();     // "Contact": pick a contact and send a contact card message
+    void openContactChat(int idx); // click on a contact card: open the chat with that contact
+    void createPoll();          // "Poll" action of the ➕ menu: "New poll" dialog for the open conversation
+    void sendPollVote(int idx, int optionIndex); // click on an option row of the poll
+    void sendPollTerminate(int idx);             // "End poll" (author only)
+    void showPollVotes(int idx);                 // "View votes…": who voted for what
+    bool applyPollVote(const QString &key, qint64 targetTs, const QStringList &authors, const QString &voter,
+                       const QList<int> &optionIndexes, int voteCount, qint64 voteTs);
+    bool applyPollTerminate(const QString &key, qint64 targetTs, const QStringList &authors);
+    // --- Pinned messages (banner at the top of the chat, like in the official clients)
+    QList<PinInfo> activePins(const Conversation &c) const; // pins that have not expired yet
+    void sendPin(int idx, qint64 durationSeconds);          // durationSeconds: -1 = forever
+    void sendUnpin(int idx);
+    void sendUnpinFor(const PinInfo &pin);                  // unpin from the banner menu
+    void showPinBannerMenu(const QPoint &globalPos);
+    bool applyPin(const QString &key, qint64 targetTs, const QStringList &authors, const QString &by,
+                  qint64 durationSeconds, qint64 pinnedAtMs);
+    void applyUnpin(const QString &key, qint64 targetTs, const QStringList &authors);
+    void pruneExpiredPins();                                // timer: drop pins whose duration ran out
+    void setArchived(const QString &key, bool archived);
+    void editExpiration(const QString &key);
+    // --- Groups
+    void newGroup();                              // File > New group …
+    void joinGroupByLink();                       // File > Join group via link …
+    void openGroupSettings(const QString &key);   // members, permissions, invite link, leave
+    void refreshGroups(std::function<void()> done = {}); // listGroups -> chats, titles, timers
+    QList<GroupDialog::Contact> groupContacts() const;   // people to pick members from
+    QString memberName(const QString &id) const;
+    void updateGroupActions();
+    // Avatars next to the messages of other members in a group chat, and the menu behind them.
+    QPixmap memberAvatar(const QString &authorKey, const QString &name);
+    void requestMemberAvatar(const QString &key);
+    void showMemberMenu(const QString &authorKey);
+    void ensureContactConversation(const QString &key);
+    void editNickname(const QString &key);
+    void addMemberToOtherGroup(const QString &groupKey, const QString &key, const QString &id);
+    // One "updateGroup" call that changes a single member (member / admin / removeAdmin / removeMember).
+    void updateGroupMember(const QString &groupKey, const QString &param, const QString &id, const QString &failure);
+
+    // --- Voice messages (mic button next to the attach button)
+    void startVoiceRecording();
+    void stopVoiceRecording(bool sendWhenDone); // sendWhenDone: send it right away, else attach it
+    void cancelVoiceRecording();
+    void onVoiceRecorded(const QString &path, qint64 durationMs);
+    void updateRecordingUi();
+    bool allVoiceNotes(const QStringList &files) const;
+    void openGroupInvitations();                  // accept / decline open invitations
+    void updateInvitations(const QList<GroupInfo::Info> &invitations);
+    void showSafetyNumber(const QString &key); // "View safety number …": check / mark the contact as verified
+
+    // --- "safety number changed" notice
+    // The safety number last seen for a contact is remembered (QSettings, per account). When
+    // signal-cli reports a different one, or marks the key as untrusted, the chat gets a warning
+    // bar until the user verifies the contact or dismisses it.
+    struct SafetyChange {
+        QString recipient; // key the remembered number is stored under
+        QString digits;    // the new safety number
+        bool blocked = false; // signal-cli refuses to send until it is verified
+    };
+    // convKey empty: all contacts. Otherwise that one 1:1 chat (throttled unless `force`).
+    void checkIdentities(const QString &convKey = QString(), bool force = false);
+    void handleIdentities(const QList<SafetyNumber::Identity> &all, bool force);
+    void checkSendResults(const QJsonValue &sendResult);
+    QString conversationForIdentity(const SafetyNumber::Identity &id) const;
+    void flagSafetyChange(const QString &convKey, const SafetyChange &change);
+    void dismissSafetyChange(const QString &convKey);
+    void onSafetyVerified(const QString &convKey, const QString &recipient, const QString &digits);
+    void setKnownSafetyNumber(const QString &recipient, const QString &digits);
+    void loadKnownSafetyNumbers();
+    void updateSafetyBar();
+    void setExpiration(const QString &key, int seconds);
+    void startIncomingExpirationTimers(const QString &key);
+    void expireMessages();
+
+    // --- notifications, sound, tray
+    void applyNotificationSettings();
+    void updateTray();
+    void applyTheme(); // icons and chat colours follow a light / dark theme switch while running
+    void refreshIcons(); // window and tray icon in the current variant (Settings → Appearance)
+    void alertIncoming(const QString &key, const Message &m);
+    void alertIncomingNow(const QString &key, const Message &m); // the notification and sound itself
+    // Catch-up: after a (re)connect corvus-cli delivers everything that arrived while Corvus was
+    // not running. That backlog is handled quietly and cheaply (one summary notification, a
+    // coalesced chat list, thumbnails of the open chat first) until the stream has been idle.
+    void beginCatchUp();
+    void endCatchUp();
+    void installInputWatcher();
+    qint64 m_lastInputMs = 0; // last keyboard/mouse input inside this window
+    bool userIsLooking() const; // window really in front of the user (not just "active" while covered)
+    void openConversation(const QString &key);
+    void focusComposer(); // put the keyboard focus into the message field (deferred)
+
+    // --- list / view
+    void refreshList();
+    void rebuildList(); // the actual (expensive) rebuild behind refreshList()
+    void scheduleConversationRefresh(const QString &key); // showConversation(true), coalesced
+    void updateConversationRow(const QString &key);
+    // Avatars in the chat list (signal-cli getAvatar, cached in memory only).
+    QIcon avatarIcon(const Conversation &c) const;
+    void fetchMissingAvatars();
+    void fetchAvatar(const QString &key);
+    void refreshAvatar(const QString &key);   // re-fetch (throttled), e.g. after a message from that contact
+    void applyAvatarToList(const QString &key);
+    bool avatarsWanted() const;
+    QPixmap avatarPixmap(const Conversation &c) const;
+    void showConversation(bool keepScroll = false);
+    void openMessageSearch();
+    void closeMessageSearch();
+    // Chat search above the list: hidden by default, revealed only via the File menu
+    // entry ("Search chats …", Ctrl+K); the entry and Ctrl+K are a switch — pressing
+    // them again, or Esc, hides it and resets the filter.
+    void showContactSearch();
+    void hideContactSearch();
+    void toggleContactSearch();
+    void updateMessageSearch(bool selectFirst = false);
+    void navigateMessageSearch(bool backwards);
+    void updateReplyBar();
+    void updateAttachBar();
+    void updateMentionSuggestions();
+    void hideMentionSuggestions();
+    void acceptMention(QListWidgetItem *item);
+    void updateDraftLinkPreview();
+    void queueReadReceipt(const QString &key, qint64 timestamp, const QString &author, bool viewOnce);
+    void flushPendingReadReceipts(const QString &key);
+    void enqueuePendingReadSync(const QString &key, qint64 timestamp, const QString &author);
+    void schedulePendingReadSyncs(const QString &key, int delayMs = 250);
+    void flushPendingReadSyncs(const QString &key);
+    void applyReceipt(const QString &key, qint64 timestamp, int status,
+                      const QString &recipientKey, qint64 receiptTimeMs);
+    void showMessageDetails(int idx);
+    void applyTyping(const QString &key, const QString &sender, bool started);
+    void updateTypingIndicator();
+    void updateLocalTypingState();
+    void sendTypingStatus(const QString &key, bool stop);
+    void stopLocalTyping();
+    void refreshLinkPreviewBar();
+    void requestLinkPreviewPage(const QString &url, int redirects, quint64 generation);
+    void requestLinkPreviewImage(const QString &url, const QString &previewUrl, int redirects, quint64 generation);
+    // Resolves the host first and only fetches when every address is public
+    // (link previews must not be pointed at loopback/private/link-local hosts).
+    void requestPreviewUrlResolved(const QString &url, int redirects, quint64 generation,
+                                   bool image, const QString &previewUrl);
+    void fetchLinkPreviewThumbnail(const QString &key, qint64 ts, const QString &author, int attempt = 0);
+    void fetchContactAvatar(const QString &key, qint64 ts, const QString &author, int attempt = 0);
+    void finishPendingLinkPreviewSend();
+
+    // --- actions on messages
+    void startReply(int idx);
+    void startEdit(int idx);
+    void editLastMessage();
+    void cancelEdit(bool restoreDraft = true);
+    // Per-conversation drafts: whatever is typed / quoted / attached in the composer
+    // belongs to the conversation it was written in.
+    void saveDraft(const QString &key);
+    void loadDraft(const QString &key);
+    void switchConversation(const QString &key);
+    void sendEdit(const QString &text, const QJsonArray &textStyles = {},
+                  const QList<MentionRange> &mentions = {});
+    // Applies an edit (own or received). author = who must have written the message.
+    bool applyDelete(const QString &key, qint64 targetTs, const QStringList &authors);
+    bool applyEdit(const QString &key, qint64 targetTs, const QStringList &authors, const QString &text, qint64 newTs,
+                   const QList<TextStyleRange> &textStyles = {}, const QList<MentionRange> &mentions = {});
+    void updateEditBar();
+    void sendReaction(int idx, const QString &emoji);
+    void addRecipient(QJsonObject &params, const Conversation &c) const;
+    void fetchThumbnails(const QString &key, qint64 ts, const QString &author, int attempt = 0);
+    void onAttachmentDownloaded(const QString &id);
+    void scanDownloadedAttachments();
+    // Thumbnail transfers go through a small queue: only a few getAttachment calls are in
+    // flight at once, the open chat first, the rest only after the catch-up is over.
+    void enqueueThumbCall(const QString &key, const QString &method, const QJsonObject &params,
+                          SignalCli::Callback cb);
+    void pumpThumbQueue();
+    struct DecodedThumb {
+        bool ok = false;
+        QSize size;
+        QByteArray thumb;
+        QByteArray raw; // only when no thumbnail could be made
+    };
+    // base64 decoding, image decoding and scaling happen on a worker thread; `done` runs on the GUI thread.
+    void decodeThumbnailAsync(const QString &encoded, std::function<void(const DecodedThumb &)> done);
+    void fetchRequestAttachments(const QString &key);
+    // Asks the backend to download an attachment it parked (F4) — only for chats that are not
+    // an open message request; those wait for the explicit accept (fetchRequestAttachments).
+    void downloadParkedAttachment(const QString &key, const QString &id,
+                                  std::function<void(const QJsonValue &, const QString &)> cb);
+    void deleteAttachmentFiles(const QList<Attachment> &attachments);
+    void loadAnimatedAttachment(int messageIndex, int attachmentIndex);
+    void fetchAttachmentData(const QString &key, const Attachment &att,
+                             std::function<void(const QByteArray &, const QString &)> cb);
+    struct ForwardOperation {
+        QString sourceKey;
+        Message source;
+        QStringList destinations;
+        QString note;
+        QString stageDir;
+        QList<QByteArray> attachmentData;
+        QStringList stagedPaths;
+    };
+    void fetchForwardAttachment(const std::shared_ptr<ForwardOperation> &operation, int index);
+    void sendForwardedMessage(const std::shared_ptr<ForwardOperation> &operation);
+    void consumeViewOnce(const QString &key, qint64 timestamp, const QString &author, bool expired = false);
+    void openAttachment(int msgIdx, int attIdx);
+    void toggleAudioAttachment(int msgIdx, int attIdx);
+    void updateAudioPlaybackView();
+    void downloadAndSendGif(const QString &conversationKey, const QUrl &url, const QUrl &sentAnalyticsUrl);
+    void sendSticker(const QString &packId, int stickerId, const QByteArray &imageData);
+    void registerGiphyAnalytics(const QUrl &url);
+    void saveAttachment(int msgIdx, int attIdx);
+    void openMediaGallery(const QString &key);
+    // Files or an image (e.g. a screenshot) from drag & drop / the clipboard -> pending attachments.
+    bool attachFromMimeData(const QMimeData *md);
+    void sendProfileUpdate(const QJsonObject &params, const QString &successMessage,
+                           const std::function<void()> &onSuccess = {});
+    void loadSignalUsername(); // username, display name and avatar of this account
+    void loadOwnAvatar();
+    void applySignalUsername(const QString &username);
+    void reportProfileStatus(const QString &message, bool error);
+
+    QPointer<SettingsDialog> m_settings;
+    QPointer<ProfilePage> m_profilePage;
+    QFrame *m_mentionPopup = nullptr;
+    QListWidget *m_mentionList = nullptr;
+    int m_mentionStart = -1;
+    int m_mentionEnd = -1;
+
+    SignalCli m_cli;
+    HistoryStore m_store;
+    // The secret the history was unlocked with (keychain entry or passphrase); every
+    // corvus-cli process gets it, so the backend's data opens with the same unlock.
+    // m_prevCliSecret holds the secret that was just replaced, until corvus-cli's keyring
+    // has been re-wrapped under the new one.
+    QString m_historySecret;
+    QString m_prevCliSecret;
+    QNetworkAccessManager m_nam;
+    QPointer<QNetworkReply> m_linkPreviewReply;
+    QPointer<QNetworkReply> m_linkPreviewImageReply;
+    LinkPreview m_draftLinkPreview;
+    QString m_previewRequestedUrl;
+    QString m_previewRequestedText;
+    QString m_dismissedPreviewUrl;
+    QString m_pendingPreviewSendText;
+    quint64 m_linkPreviewGeneration = 0;
+    bool m_linkPreviewLoading = false;
+    bool m_sendAfterLinkPreview = false;
+    QMediaPlayer *m_audioPlayer = nullptr;
+    QAudioOutput *m_audioOutput = nullptr;
+    QUrl m_pendingGifAnalyticsUrl;
+
+    QHash<QString, Conversation> m_convs;
+    QHash<QString, QStringList> m_groupMembers; // group conversation -> current member identities
+    QHash<QString, GroupInfo::Info> m_groupInfos; // group conversation -> last listGroups data (admins, permissions)
+    QHash<QString, QString> m_knownSafety;         // recipient -> safety number (digits) last seen / accepted
+    QString m_knownSafetyAccount;                  // account m_knownSafety was loaded for
+    QHash<QString, SafetyChange> m_safetyChanged;  // conversation key -> unacknowledged change
+    QHash<QString, qint64> m_identityCheckedMs;    // conversation key -> last check (throttle)
+    QWidget *m_safetyBar = nullptr;
+    QAction *m_groupSettingsAction = nullptr;
+    VoiceRecorder *m_recorder = nullptr;
+    QWidget *m_recordBar = nullptr;
+    QLabel *m_recordDot = nullptr;
+    QLabel *m_recordTime = nullptr;
+    QToolButton *m_micBtn = nullptr;
+    QTimer *m_recordBlink = nullptr;
+    QString m_recordKey;                    // chat the running recording belongs to
+    bool m_recordSendWhenDone = false;
+    bool m_composerConnected = false;
+    QHash<QString, qint64> m_voiceFiles;    // recorded, not yet sent files -> duration in ms
+    QAction *m_invitesAction = nullptr;
+    QList<GroupInfo::Info> m_invitations;          // groups we are invited to but have not joined
+    QLabel *m_safetyLabel = nullptr;
+    QHash<QString, PendingSend> m_pendingSends; // visible previews until signal-cli confirms the send
+    QHash<QString, QString> m_alias; // uuid -> number
+    QHash<QString, QString> m_contactNames; // key -> contact name from signal-cli
+    QHash<QString, QString> m_profileNames; // number or UUID -> profile name (contacts, non-contact group members, envelopes)
+    QHash<QString, QString> m_contacts;      // address book from listContacts: key -> display name
+    QHash<QString, QString> m_hiddenContacts; // isHidden contacts from listContacts: key -> name
+    QSet<QString> m_declined;                // declined message requests (persisted, outlives the chat)
+    QSet<QString> m_leftGroups;              // "g:<id>" of groups the backend lists and we are not in
+    QSet<QString> m_unlistedGroups;          // member groups that the phone's group list does not have
+    QString m_current;
+    QString m_localTypingKey;
+    bool m_loadingDraft = false;
+    QHash<QString, QHash<qint64, QString>> m_pendingReadReceipts; // conversation -> timestamp -> author
+    QHash<QString, QMap<qint64, QString>> m_pendingReadSyncs; // bounded queue for linked-device sync
+    int m_pendingReadSyncCount = 0;
+    bool m_readSyncInFlight = false;
+    int m_readSyncRetryDelayMs = 10000;
+    QTimer m_readSyncTimer;
+    QString m_readSyncScheduledKey;
+    QHash<QString, QHash<QString, qint64>> m_typingUntil; // conversation -> peer -> expiration ms
+    QString m_account;
+    QString m_version; // the signal-cli version corvus-cli is compatible with, e.g. "0.14.9"
+    QString m_backendVersion; // version of the backend itself, e.g. "0.1.0"
+    QString m_backendBuild;   // corvus-cli: commit of the build ("4d76022"), empty if it does not say
+    QString backendDescription() const;
+    QString m_historyProtectionMode;
+    bool m_showArchived = false;
+    int m_connectGen = 0; // invalidates callbacks of an older connect attempt
+    Appearance m_appearance;
+    NotificationSettings m_notify;
+    SoundPlayer *m_sound = nullptr;
+    Notifier *m_notifier = nullptr;
+    QSystemTrayIcon *m_tray = nullptr;
+    QMenu *m_trayMenu = nullptr;
+    bool m_quitting = false;
+    bool m_restoreMaximized = false;
+    bool m_restoreFullScreen = false;
+    qint64 m_lastSoundMs = 0;
+    // catch-up state (see beginCatchUp)
+    bool m_catchingUp = false;
+    bool m_backlogShown = false; // the title shows the backlog counter
+    struct StagedEnvelope {
+        QJsonObject env;
+        QString key;          // conversation, only used to put the open chat first
+        qint64 arrivalMs = 0; // when it arrived; decides the position in the chat, not the processing order
+    };
+    QList<StagedEnvelope> m_stagedMessages;
+    QList<StagedEnvelope> m_stagedOther;
+    QTimer m_stageTimer;          // single shot: start / continue processing the staged envelopes
+    bool m_stageRunning = false;  // processing has begun (the arrival has quieted down)
+    bool m_stageSortDirty = false;
+    QString m_stageSortedFor;     // open chat the staged messages were sorted for
+    qint64 m_stageFirstMs = 0;    // arrival of the first staged envelope
+    qint64 m_stageLastMs = 0;     // arrival of the last one
+    qint64 m_arrivalClock = 0;    // strictly increasing arrival stamps (0: not initialised for this catch-up)
+    qint64 m_envArrivalMs = 0;    // set while a staged envelope is replayed: its stamp for addMessage()
+    qint64 m_connectedAtMs = 0;
+    QTimer m_catchUpTimer;       // single shot: fires when no envelope arrived for a while
+    QTimer m_refreshListTimer;   // single shot: coalesced refreshList() during the catch-up
+    int m_catchUpAlerts = 0;     // messages that would have alerted during the catch-up
+    int m_trayUnread = -1;
+    QString m_audioKey;
+    qint64 m_audioMessageTs = 0;
+    int m_audioAttachmentIndex = -1;
+    bool m_audioLoading = false;
+    qint64 m_audioPositionMs = 0;
+    qint64 m_audioDurationMs = 0;
+
+    // The modal progress screen shown while the transferred history is replayed (like the
+    // official client's loading screen: no chat is usable before it finished).
+    QDialog *m_importScreen = nullptr;
+    QLabel *m_importText = nullptr;
+    QProgressBar *m_importBar = nullptr;
+    bool m_importActive = false;
+    qint64 m_importTotal = 0;
+    qint64 m_importDone = 0;
+    // During the replay the O(n) findMessage scan per message would make the import O(n²);
+    // this set answers the "already in the local history?" check in constant time.
+    QHash<QString, QHash<qint64, QStringList>> m_importSeen;
+
+    struct Draft {
+        QString text;
+        QString richText;
+        QList<MentionRange> mentions;
+        int cursor = 0;
+        Quote reply;
+        QStringList files;
+        QUrl gifAnalyticsUrl;
+        bool viewOnce = false;
+    };
+    QHash<QString, Draft> m_drafts; // conversation key -> unsent composer state
+
+    Quote m_replyQuote;
+    // Message being edited (original timestamp + conversation); m_editKey empty = not editing.
+    QString m_editKey;
+    qint64 m_editTs = 0;
+    QString m_editDraft; // what was typed before editing started
+    QString m_editDraftRichText;
+    bool m_editExpandedInput = false; // the edit expanded the field itself (multi-line) and collapses it again
+    QStringList m_pendingFiles;
+    QSet<QString> m_thumbPending;
+    struct ThumbJob {
+        QString key;
+        QString method;
+        QJsonObject params;
+        SignalCli::Callback cb;
+    };
+    QList<ThumbJob> m_thumbQueue;
+    int m_thumbInFlight = 0;
+    int m_thumbGen = 0; // bumped when the queue is reset (account removed)
+    QSet<QString> m_downloadedIds; // attachments the backend finished; scanned once per interval
+    QTimer m_downloadedScanTimer;
+    bool m_convRefreshQueued = false;
+    QString m_convRefreshKey;
+    QSet<QString> m_gifPending;
+    QSet<QString> m_viewOnceOpening;
+    QHash<QString, QPixmap> m_avatars;   // conversation key -> circular avatar (64 px)
+    QSet<QString> m_memberAvatarKeys;    // group members whose picture is wanted (they may have no chat)
+    QHash<QString, QPixmap> m_placeholderAvatars; // "key\nname" -> letter avatar, painted often
+    QSet<QString> m_avatarTried;         // already requested since the last (re)connect
+    int m_avatarInFlight = 0;
+    QSet<QString> m_avatarBusy;                 // requests currently running (per conversation)
+    QHash<QString, QByteArray> m_avatarDigest;  // conversation key -> hash of the picture last shown
+    QHash<QString, qint64> m_avatarFetchedMs;   // conversation key -> time of the last request
+    QTimer m_avatarRefreshTimer;                // re-checks all avatars from time to time
+    std::function<void(const QString &)> m_pickAction;
+    QTemporaryDir m_tmp;
+    QPointer<MediaGalleryDialog> m_gallery;
+    QString m_galleryKey;
+    QTimer m_expirationTimer;
+    QTimer m_pinExpiryTimer;                    // drops expired pins from every conversation
+    QTimer m_localTypingTimer;
+    QTimer m_typingIdleTimer;
+    QTimer m_typingSweepTimer;
+    QPointer<QWidget> m_savedToast;
+    QString m_savedToastPath;
+    QTimer m_savedToastTimer;
+    QTimer m_expandHoverTimer;                  // polls the mouse for the expand handle, only while it is in the right panel
+
+    QListWidget *m_list;
+    QLineEdit *m_contactSearch = nullptr; // filters the chat list, finds address book contacts
+    QAction *m_contactSearchAction = nullptr; // File menu entry: toggles m_contactSearch, text follows the state
+    QLabel *m_title;
+    QLabel *m_typingLabel = nullptr;
+    ChatView *m_view = nullptr;
+    QWidget *m_searchBar;
+    QLineEdit *m_searchEdit;
+    QLabel *m_searchCount;
+    QList<int> m_searchResults;
+    int m_searchPosition = -1;
+    QWidget *m_editBar;
+    QLabel *m_editLabel;
+    QWidget *m_replyBar;
+    QLabel *m_replyLabel;
+    QWidget *m_attachBar;
+    QLabel *m_attachLabel;
+    QLabel *m_attachThumb;
+    QWidget *m_linkPreviewBar = nullptr;
+    QLabel *m_linkPreviewImageLabel = nullptr;
+    QLabel *m_linkPreviewTitleLabel = nullptr;
+    QLabel *m_linkPreviewDescriptionLabel = nullptr;
+    QLabel *m_linkPreviewUrlLabel = nullptr;
+    QToolButton *m_linkPreviewCloseButton = nullptr;
+    QPointer<MessageInput> m_input;
+    SpellChecker *m_spell = nullptr; // spell checking for m_input (see Appearance::spellCheck)
+    QToolButton *m_attachBtn;
+    QToolButton *m_viewOnceBtn = nullptr;
+    QToolButton *m_emojiBtn;
+    QPointer<QToolButton> m_expandInputBtn;
+    QPushButton *m_sendBtn;
+    EmojiPicker *m_picker;
+};

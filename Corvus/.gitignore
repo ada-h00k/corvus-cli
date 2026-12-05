@@ -1,0 +1,16 @@
+build/
+AppDir/
+appimage-out/
+stage/
+dist/
+*.AppImage
+target/
+CMakeUserPresets.json
+.vscode/
+.idea/
+.patch
+
+# generated for the Flatpak build (flatpak-cargo-generator.py)
+/.flatpak-builder/
+/flatpak-build/
+/flatpak-repo/
