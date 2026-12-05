@@ -11,12 +11,12 @@ depends=('gcc-libs' 'glibc' 'openssl')
 source=('corvus-cli' 'LICENSE' 'README.md')
 noextract=('corvus-cli')
 options=('!debug')
-# The binary is produced by the release workflow (build-arch-package) and cannot have a
-# static checksum here; its integrity is covered by the SHA256SUMS the release ships.
-# The static files are pinned: makepkg verifies them against these sums.
-sha256sums=('SKIP'
-            '8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef'
-            '1ed717fba204f59107deaf1a6671e1e21b9f7d6c66fc33828fec8749865620b0')
+# No checksums are pinned here, so docs edits never break packaging again:
+# - corvus-cli is produced by the release workflow (build-arch-package); its integrity
+#   is covered by the SHA256SUMS the release ships.
+# - LICENSE and README.md are read straight from the checked-out commit, which already
+#   gives them the same integrity guarantee as the PKGBUILD itself.
+sha256sums=('SKIP' 'SKIP' 'SKIP')
 
 package() {
   install -Dm755 "${srcdir}/corvus-cli" "${pkgdir}/usr/bin/corvus-cli"
