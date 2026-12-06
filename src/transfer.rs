@@ -246,8 +246,8 @@ async fn download_archive(push: &PushService, cdn: u32, key: &str, path: &Path) 
 /// like the official clients do for a link-and-sync transfer (libsignal's MessageBackupKey,
 /// backup id version 1, no forward-secrecy token for this purpose).
 fn message_backup_key(ephemeral_key: [u8; 32], aci: &Aci) -> MessageBackupKey {
-    // Presage still supplies the v0.99.0 Aci type, while BackupKey v0.108.3 expects
-    // libsignal-core's v0.108.3 Aci. The service ID binary representation is the same
+    // Presage still supplies the v0.99.0 Aci type, while BackupKey v0.108.7 expects
+    // libsignal-core's v0.108.7 Aci. The service ID binary representation is the same
     // protocol-level 16-byte UUID, so bridge the Rust type boundary explicitly.
     let backup_aci_bytes: [u8; 16] = aci
         .service_id_binary()
