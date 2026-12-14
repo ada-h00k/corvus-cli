@@ -13,6 +13,12 @@ updates:
         update-types:
           - "version-update:semver-major"
     groups:
+      # The libsignal backup crates must share one tag: libsignal-core's service id types are
+      # used across the other two, so a partial bump breaks the build (see src/transfer.rs).
+      # Kept as its own group, and listed first, so they always move together.
+      libsignal:
+        patterns:
+          - "libsignal-*"
       cargo-minor-and-patch:
         patterns:
           - "*"
