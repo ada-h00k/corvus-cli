@@ -232,6 +232,26 @@ impl Accounts {
 
     /// Moves a linked staging directory into place and records the account.
     /// Linking the same number again replaces the old (now unusable) device data.
+    /// Deletes one linked account's local data and removes it from the index.
+    pub fn remove(&self, account: &str) -> anyhow::Result<String> {
+        let mut index = self.list();
+        let Some((number, aci)) = index
+            .iter()
+            .find(|(number, aci)| number.as_str() == account || aci.as_str() == account)
+            .map(|(number, aci)| (number.clone(), aci.clone()))
+        else {
+            bail!("User {account} is not registered.");
+        };
+        let dir = self.account_dir(&aci);
+        if dir.exists() {
+            fs::remove_dir_all(&dir)
+                .with_context(|| format!("cannot remove account data {}", dir.display()))?;
+        }
+        index.retain(|n, a| n != &number && a != &aci);
+        self.save(&index)?;
+        Ok(number)
+    }
+
     pub fn register(&self, staging: &Path, number: &str, aci: &str) -> anyhow::Result<()> {
         let target = self.account_dir(aci);
         if target.exists() {

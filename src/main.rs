@@ -172,10 +172,6 @@ async fn run(args: Args) -> anyhow::Result<()> {
     // everything an earlier link left behind (accounts, their history and attachments, trust
     // decisions, the keyring) is removed before the QR code appears. This runs before the
     // data is unlocked — nothing of it is read — so `link` also works without the secret when
-    // the old data is encrypted. Corvus asks before it starts `link` on a linked device.
-    if args.command.as_deref() == Some("link") {
-        Accounts::wipe_previous_accounts(&dir)?;
-    }
     // The secret Corvus unlocked its history with (keychain entry or passphrase) also unlocks
     // the data here. It is passed in the environment instead of the command line, where other
     // users of the machine could read it; the variables are removed and their contents wiped
@@ -217,6 +213,16 @@ async fn run(args: Args) -> anyhow::Result<()> {
             let name = option(&args.rest, "-n", "--name").unwrap_or_else(|| "corvus-cli".into());
             link(&accounts, name, crypto).await
         }
+        Some("describe") => describe(&accounts),
+        Some("removeAccount") => {
+            let account = args
+                .account
+                .as_deref()
+                .context("removeAccount needs -a <number>")?;
+            let number = accounts.remove(account)?;
+            println!("Removed {number}");
+            Ok(())
+        }
         Some("jsonRpc") => {
             let account = match args.account {
                 Some(account) => account,
@@ -225,8 +231,31 @@ async fn run(args: Args) -> anyhow::Result<()> {
             json_rpc(&accounts, &account, crypto).await
         }
         Some(other) => bail!("Command {other} is not supported by corvus-cli"),
-        None => bail!("No command given (supported: link, listAccounts, jsonRpc)"),
+        None => bail!("No command given (supported: link, describe, removeAccount, listAccounts, jsonRpc)"),
     }
+}
+
+/// The handshake Corvus uses to know what this backend can do.
+fn describe(accounts: &Accounts) -> anyhow::Result<()> {
+    let entries: Vec<_> = accounts.list().into_keys().collect();
+    let value = serde_json::json!({
+        "protocol": "corvus-backend",
+        "version": 1,
+        "id": "signal",
+        "name": "Signal",
+        "program": "corvus-cli",
+        "programVersion": VERSION,
+        "accounts": entries,
+        "capabilities": [
+            "text", "attachments", "groups", "reactions", "edits", "deletes",
+            "receipts", "typing", "polls", "pins", "avatars", "mentions",
+            "link_previews", "stickers", "view_once", "disappearing",
+            "safety_numbers", "contact_cards", "history_import", "voice_notes",
+            "profiles", "verification"
+        ]
+    });
+    println!("{}", serde_json::to_string_pretty(&value)?);
+    Ok(())
 }
 
 fn single_account(accounts: &Accounts) -> Option<String> {
