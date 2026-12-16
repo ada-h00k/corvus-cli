@@ -728,7 +728,7 @@ dependencies = [
 
 [[package]]
 name = "corvus-cli"
-version = "1.10.0-beta.2"
+version = "2.0.0"
 dependencies = [
  "aes 0.9.4",
  "anyhow",
