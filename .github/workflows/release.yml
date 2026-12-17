@@ -25,11 +25,11 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
             bin: corvus-cli
-            asset: corvus-cli-macos-aarch64
+            asset: corvus-cli-macos-aarch64.tar.gz
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             bin: corvus-cli
-            asset: corvus-cli-linux-x86_64
+            asset: corvus-cli-linux-x86_64.tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             bin: corvus-cli.exe
@@ -196,7 +196,11 @@ jobs:
 
       - name: Prepare release asset (Linux, macOS)
         if: runner.os != 'Windows'
-        run: cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "${{ matrix.asset }}"
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" dist/corvus-cli
+          chmod 755 dist/corvus-cli
+          tar -C dist -czf "${{ matrix.asset }}" corvus-cli
 
       - name: Prepare release asset (Windows)
         if: runner.os == 'Windows'
@@ -204,18 +208,28 @@ jobs:
           mkdir dist
           cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" dist/
           cp "$VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin/"libcrypto*.dll dist/
-          (cd dist && 7z a -tzip "../${{ matrix.asset }}" .)
 
       # The build provenance is attested in the publish job (L3 follow-up: the signing
       # permissions only exist there, and that job only runs on tags).
 
-      - name: Upload release asset
+      - name: Upload release asset (Linux, macOS)
+        if: runner.os != 'Windows'
         # actions/upload-artifact@v7
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
           archive: false
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload Windows binaries
+        if: runner.os == 'Windows'
+        # actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: corvus-cli-windows-x86_64
+          path: dist/*
           if-no-files-found: error
           retention-days: 1
 
@@ -242,12 +256,13 @@ jobs:
         # actions/download-artifact@v8
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: corvus-cli-linux-x86_64
+          name: corvus-cli-linux-x86_64.tar.gz
           path: dist
 
       - name: Prepare binary and build Arch package
         run: |
-          install -Dm755 dist/corvus-cli-linux-x86_64 ./corvus-cli
+          tar -xzf dist/corvus-cli-linux-x86_64.tar.gz -C dist corvus-cli
+          install -Dm755 dist/corvus-cli ./corvus-cli
           useradd --create-home builder
           chown -R builder:builder "$GITHUB_WORKSPACE"
           runuser -u builder -- makepkg --cleanbuild --noconfirm
@@ -281,6 +296,13 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+
+      - name: Package Windows release asset
+        run: |
+          set -euxo pipefail
+          mkdir -p windows-package
+          mv release-assets/corvus-cli.exe release-assets/libcrypto-3-x64.dll windows-package/
+          (cd windows-package && zip -9 ../release-assets/corvus-cli-windows-x86_64.zip corvus-cli.exe libcrypto-3-x64.dll)
 
       - name: Attest build provenance
         # actions/attest-build-provenance@v3.0.0 — the commit the v3 tag object points to
