@@ -68,6 +68,10 @@ pub mod purpose {
     pub const TRUST: u8 = 2;
     pub const DB: u8 = 3;
     pub const ATTACH: u8 = 4;
+    /// The transferred chat history files in the account directory.
+    pub const HISTORY: u8 = 5;
+    /// The last known blocked/hidden/archived state from the storage service.
+    pub const STORAGE: u8 = 6;
 }
 
 /// Fixed 24-byte domain nonces for the XChaCha20 subkey derivation. The lengths are checked by
@@ -76,6 +80,8 @@ const DOMAIN_ACCOUNTS: &[u8; 24] = b"corvus-cli/accounts.json";
 const DOMAIN_TRUST: &[u8; 24] = b"corvus-cli/trust.json\0\0\0";
 const DOMAIN_DB: &[u8; 24] = b"corvus-cli/store.db3\0\0\0\0";
 const DOMAIN_ATTACH: &[u8; 24] = b"corvus-cli/attachments\0\0";
+const DOMAIN_HISTORY: &[u8; 24] = b"corvus-cli/history\0\0\0\0\0\0";
+const DOMAIN_STORAGE: &[u8; 24] = b"corvus-cli/storage\0\0\0\0\0\0";
 /// The SQLCipher key of the store (see store::open_store) is its own subkey, unrelated to the
 /// one that wraps a legacy frame copy of the store file.
 const DOMAIN_SQLCIPHER: &[u8; 24] = b"corvus-cli/sqlcipher key";
@@ -108,8 +114,13 @@ fn wipe(bytes: &mut [u8]) {
 /// shape the `zeroize` crate uses. The invalid UTF-8 inside the buffer is never observed: the
 /// length is 0 by the time anyone can look again.
 pub fn wipe_str(s: &mut String) {
-    wipe(unsafe { s.as_mut_vec() }.as_mut_slice());
+    let len = s.len();
+    let ptr = s.as_mut_ptr();
+    // Empty the String first so it stays valid UTF-8, then zero its bytes via the pointer.
     s.clear();
+    // SAFETY: `ptr` still points to the allocation, and `len` bytes were initialized before
+    // `clear` (clear only sets the length to 0).
+    wipe(unsafe { std::slice::from_raw_parts_mut(ptr, len) });
 }
 
 /// Overwrites the value of `name` in the process's original environment block (L2). The
@@ -286,17 +297,6 @@ impl Crypto {
         data.len() >= FRAME_HEADER_LEN + TAG_LEN && &data[..4] == FRAME_MAGIC && data[4] == VERSION
     }
 
-    /// Reads `path` and decrypts it when it is a frame of `purpose`; plain files (from an older
-    /// version) are returned as they are.
-    pub fn read_file(&self, purpose: u8, name: &str, path: &Path) -> anyhow::Result<Vec<u8>> {
-        let data = fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
-        if Crypto::is_frame(&data) {
-            self.open(purpose, name, &data)
-        } else {
-            Ok(data)
-        }
-    }
-
     /// Reads `path` and decrypts it; the file must be a frame of `purpose`. Used for the .enc
     /// files once the migration has run (L1): a plaintext file in their place is not accepted,
     /// so a local attacker cannot swap encrypted data for data of their own.
@@ -326,7 +326,9 @@ fn domain_of(purpose: u8) -> &'static [u8; 24] {
         purpose::ACCOUNTS => DOMAIN_ACCOUNTS,
         purpose::TRUST => DOMAIN_TRUST,
         purpose::DB => DOMAIN_DB,
-        _ => DOMAIN_ATTACH,
+        purpose::ATTACH => DOMAIN_ATTACH,
+        purpose::HISTORY => DOMAIN_HISTORY,
+        _ => DOMAIN_STORAGE,
     }
 }
 
@@ -375,8 +377,9 @@ impl KeyringHeader {
         }
         let rd = |o: usize| u32::from_le_bytes(buf[o..o + 4].try_into().unwrap());
         let params = KdfParams { m_kib: rd(5), t: rd(9), p: rd(13) };
-        // Guard against absurd values in a crafted file.
-        if params.m_kib > 1 << 20 || params.t == 0 || params.t > 64 || params.p == 0 || params.p > 16 {
+        // Guard against absurd values in a crafted file: these run before the MAC check, so a
+        // tampered header must not be able to request gigabytes of memory or minutes of CPU.
+        if params.m_kib > 256 * 1024 || params.t == 0 || params.t > 10 || params.p == 0 || params.p > 4 {
             bail!("implausible KDF parameters in the keyring");
         }
         // The KEYRING_LEN check above guarantees every slice has exactly the right length.
@@ -466,25 +469,41 @@ fn nonce_ref(b: &[u8]) -> anyhow::Result<&XNonce> {
 
 /// Writes via a temp file + rename so a crash never leaves a half-written file, with
 /// user-only permissions (key material and ciphertext live below these paths).
-fn write_atomic(path: &Path, data: &[u8]) -> anyhow::Result<()> {
+pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     }
     let tmp = path.with_extension("enc.tmp");
     {
-        let mut o = fs::OpenOptions::new();
-        o.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            o.mode(0o600);
-        }
-        let mut f = o.open(&tmp).with_context(|| format!("cannot write {}", tmp.display()))?;
+        let mut f = open_fresh(&tmp)?;
         f.write_all(data).with_context(|| format!("cannot write {}", tmp.display()))?;
         f.sync_all().ok();
     }
     fs::rename(&tmp, path).with_context(|| format!("cannot replace {}", path.display()))?;
     Ok(())
+}
+
+/// Creates a new private file (0600), never following an existing entry at `path`: a leftover
+/// temp file or a planted symlink is removed first. The parent directory is user-only.
+fn open_fresh(path: &Path) -> anyhow::Result<fs::File> {
+    let open = || {
+        let mut o = fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.mode(0o600);
+        }
+        o.open(path)
+    };
+    match open() {
+        Ok(f) => Ok(f),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            let _ = fs::remove_file(path);
+            open().with_context(|| format!("cannot write {}", path.display()))
+        }
+        Err(e) => Err(e).with_context(|| format!("cannot write {}", path.display())),
+    }
 }
 
 
@@ -496,6 +515,18 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("corvus-cli-crypto-{}-{name}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn implausible_kdf_parameters_are_rejected() {
+        let dir = tmp("kdf");
+        let crypto = unlock(&dir, "pw", None).unwrap();
+        let mut raw = fs::read(dir.join("keyring.enc")).unwrap();
+        // Raise the memory cost past the allowed bound: the header must be refused before Argon2 runs.
+        raw[5..9].copy_from_slice(&(512u32 * 1024).to_le_bytes());
+        assert!(KeyringHeader::parse(&raw).is_err());
+        drop(crypto);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -562,12 +593,13 @@ mod tests {
         assert!(!dir.join("accounts.json.enc.tmp").exists());
         let raw = fs::read(&path).unwrap();
         assert!(!raw.windows(6).any(|w| w == b"+49172"));
-        let back = crypto.read_file(purpose::ACCOUNTS, "", &path).unwrap();
+        let back = crypto.read_encrypted(purpose::ACCOUNTS, "", &path).unwrap();
         assert_eq!(back, br#"{"+49172":"uuid"}"#);
-        // Old plaintext files still read.
+        // A plaintext file is not accepted where an encrypted frame is required.
         let legacy = dir.join("legacy.bin");
         fs::write(&legacy, b"old bytes").unwrap();
-        assert_eq!(crypto.read_file(purpose::ATTACH, "legacy.bin", &legacy).unwrap(), b"old bytes");
+        assert!(!Crypto::is_frame(b"old bytes"));
+        assert!(crypto.read_encrypted(purpose::ATTACH, "legacy.bin", &legacy).is_err());
         fs::remove_dir_all(dir).unwrap();
     }
 

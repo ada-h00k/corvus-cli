@@ -25,6 +25,7 @@ use futures::{channel::oneshot, future};
 use presage::libsignal_service::configuration::SignalServers;
 use presage::libsignal_service::prelude::Uuid;
 use presage::manager::Registered;
+use presage::store::Store;
 use presage::Manager;
 use presage_store_sqlite::SqliteStore;
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
@@ -303,7 +304,7 @@ async fn link(accounts: &Accounts, device_name: String, crypto: Option<Crypto>) 
         Err(e) => {
             // Close the pool before removing its directory (required on Windows, where
             // open SQLite files cannot be unlinked).
-            store.close().await;
+            let _ = store.close().await;
             if let Err(cleanup_error) = std::fs::remove_dir_all(&staging) {
                 warn!(path = %staging.display(), %cleanup_error, "cannot remove failed link staging directory");
             }
@@ -324,7 +325,7 @@ async fn link(accounts: &Accounts, device_name: String, crypto: Option<Crypto>) 
             let push = manager.identified_push_service();
             let self_info = transfer::SelfInfo { aci: aci.clone(), number: number.clone() };
             let staging = staging.clone();
-            let result = transfer::run(&push, &staging, key, self_info, |count| {
+            let result = transfer::run(&push, &staging, key, self_info, crypto.as_ref(), |count| {
                 println!("history-progress {count}");
                 let _ = std::io::stdout().flush();
             })
@@ -356,7 +357,7 @@ async fn link(accounts: &Accounts, device_name: String, crypto: Option<Crypto>) 
     drop(manager);
     // Wait until every SQLx connection is closed before moving the account directory.
     // Windows keeps SQLite database/WAL files locked until the pool has fully shut down.
-    store.close().await;
+    let _ = store.close().await;
     accounts.register(&staging, &number, &aci)?;
     // The store was created as an SQLCipher database when a secret unlocked the data (or stays
     // plaintext while nothing is encrypted yet): it moves into place as it is.

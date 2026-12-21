@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context as _};
 use presage::libsignal_service::prelude::phonenumber::{self, PhoneNumber};
 use presage::model::identity::OnNewIdentity;
+#[cfg(test)]
+use presage::store::Store;
 use presage_store_sqlite::{SqliteConnectOptions, SqliteStore};
 use sqlx::{query, sqlite::SqlitePoolOptions};
 use tracing::warn;
@@ -55,8 +57,11 @@ pub fn private_dir(path: &Path) -> anyhow::Result<()> {
         for component in path.components() {
             walked.push(component);
             if !walked.is_dir() {
-                fs::create_dir(&walked).with_context(|| format!("cannot create {}", walked.display()))?;
-                fs::set_permissions(&walked, fs::Permissions::from_mode(0o700))?;
+                // Created with mode 0700 from the first moment (no window with the umask's bits).
+                let mut builder = fs::DirBuilder::new();
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+                builder.create(&walked).with_context(|| format!("cannot create {}", walked.display()))?;
             }
         }
         let meta = fs::metadata(path)?;
@@ -349,13 +354,15 @@ async fn migrate_store(account_dir: &Path, crypto: &Crypto) -> anyhow::Result<()
     // Bring the newest state into the plaintext file: decrypt the frame copy when the
     // plaintext is gone.
     if !db.exists() {
+        // Only a real frame is accepted: a plaintext file in place of the encrypted legacy
+        // copy could be planted by a local attacker (L1).
         let data = crypto
-            .read_file(crypto::purpose::DB, "", &enc)
+            .read_encrypted(crypto::purpose::DB, "", &enc)
             .with_context(|| format!("cannot decrypt {}", enc.display()))?;
         if !data.starts_with(SQLITE_HEADER) {
             anyhow::bail!("{} does not hold a SQLite database", enc.display());
         }
-        write_private_file(&db, &data)?;
+        crypto::write_atomic(&db, &data)?;
         wipe_and_remove(&enc);
     }
     encrypt_store(account_dir, crypto).await
@@ -469,6 +476,33 @@ pub fn migrate_legacy(data_dir: &Path, crypto: &Crypto) -> anyhow::Result<()> {
                 }
             }
         }
+        // The transferred history files (written plaintext by versions before 2.1): seal them
+        // into frames next to the plaintext and wipe it, with the same rules as above (never
+        // overwrite an existing encrypted file with a plant).
+        for (file, name) in [
+            ("history-import.jsonl", "history-import.jsonl"),
+            ("history-import.meta.json", "history-import.meta.json"),
+            ("history-attachments.json", "history-attachments.json"),
+        ] {
+            let plain = dir.join(file);
+            let enc = crate::transfer::enc_path(&plain);
+            if plain.exists() {
+                if enc.exists() {
+                    warn!(name, "a plaintext history file exists next to its encrypted store; not migrating it");
+                } else {
+                    match fs::read(&plain) {
+                        Ok(data) => {
+                            if let Err(e) = crypto.seal_file(crypto::purpose::HISTORY, name, &enc, &data) {
+                                warn!(%e, name, "cannot encrypt a transferred history file");
+                            } else {
+                                wipe_and_remove(&plain);
+                            }
+                        }
+                        Err(e) => warn!(%e, name, "cannot read a plaintext history file"),
+                    }
+                }
+            }
+        }
         let attachments = attachments_dir(&dir);
         let Ok(entries) = fs::read_dir(&attachments) else {
             continue;
@@ -497,11 +531,18 @@ pub fn migrate_legacy(data_dir: &Path, crypto: &Crypto) -> anyhow::Result<()> {
 
 /// Overwrites a file with zeros before unlinking it. Best effort: some filesystems keep the old
 /// blocks anyway, but this beats a plain unlink for the plaintext that must not be recovered.
-fn wipe_and_remove(path: &Path) {
+pub(crate) fn wipe_and_remove(path: &Path) {
     let wipe = |path: &Path| -> std::io::Result<()> {
         let len = fs::metadata(path)?.len();
         let mut f = fs::OpenOptions::new().write(true).open(path)?;
-        std::io::Write::write_all(&mut f, &vec![0u8; len as usize])?;
+        // Overwrite in fixed-size chunks so a large file does not need a buffer as big as itself.
+        let zeros = [0u8; 64 * 1024];
+        let mut left = len;
+        while left > 0 {
+            let n = left.min(zeros.len() as u64) as usize;
+            std::io::Write::write_all(&mut f, &zeros[..n])?;
+            left -= n as u64;
+        }
         f.sync_all()?;
         Ok(())
     };
@@ -511,25 +552,6 @@ fn wipe_and_remove(path: &Path) {
     if let Err(e) = fs::remove_file(path) {
         warn!(%e, path = %path.display(), "cannot remove a plaintext file");
     }
-}
-
-/// Writes a file readable only by the user, through a temp file + rename.
-pub(crate) fn write_private_file(path: &Path, data: &[u8]) -> anyhow::Result<()> {
-    let tmp = path.with_extension("part");
-    {
-        let mut o = fs::OpenOptions::new();
-        o.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            o.mode(0o600);
-        }
-        let mut f = o.open(&tmp).with_context(|| format!("cannot write {}", tmp.display()))?;
-        std::io::Write::write_all(&mut f, data).with_context(|| format!("cannot write {}", tmp.display()))?;
-        f.sync_all().ok();
-    }
-    fs::rename(&tmp, path).with_context(|| format!("cannot replace {}", path.display()))?;
-    Ok(())
 }
 
 #[cfg(test)]
@@ -677,6 +699,33 @@ mod tests {
     }
 
     #[test]
+    fn legacy_plaintext_history_is_encrypted_and_wiped() {
+        let dir = tmp("history-migrate");
+        let crypto = crypto::unlock(&dir, "pw", None).unwrap();
+        fs::write(dir.join("accounts.json"), br#"{"+49172":"acc1"}"#).unwrap();
+        let account = dir.join("accounts").join("acc1");
+        fs::create_dir_all(&account).unwrap();
+        let history = account.join(crate::transfer::HISTORY_FILE);
+        fs::write(&history, br#"{"dataMessage":{"message":"secret text"}}"#).unwrap();
+        migrate_legacy(&dir, &crypto).unwrap();
+        assert!(!history.exists());
+        let enc = crate::transfer::enc_path(&history);
+        assert!(enc.exists());
+        let raw = fs::read(&enc).unwrap();
+        assert!(!raw.windows(11).any(|w| w == b"secret text"));
+        let back = crypto
+            .read_encrypted(crypto::purpose::HISTORY, crate::transfer::HISTORY_FILE, &enc)
+            .unwrap();
+        assert!(back.windows(11).any(|w| w == b"secret text"));
+        // A plaintext file planted next to the encrypted one is not migrated over it.
+        fs::write(&history, b"planted").unwrap();
+        migrate_legacy(&dir, &crypto).unwrap();
+        assert!(history.exists());
+        assert_eq!(fs::read(&enc).unwrap(), raw);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn with_a_secret_a_plaintext_index_without_an_encrypted_one_is_not_read() {
         let dir = tmp("no-enc");
         let crypto = crypto::unlock(&dir, "pw", None).unwrap();
@@ -699,14 +748,14 @@ mod tests {
         let crypto = crypto::unlock(&dir, "pw", None).unwrap();
         block_on(async {
             let store = open_store(&account, Some(&crypto)).await.unwrap();
-            store.close().await;
+            let _ = store.close().await;
         });
         // The store file is not a plaintext SQLite database (F2).
         let raw = fs::read(account.join("store.db3")).unwrap();
         assert!(&raw[..16] != SQLITE_HEADER);
         // Opening it again with the key works; without one it must not open.
         block_on(async {
-            open_store(&account, Some(&crypto)).await.unwrap().close().await;
+            let _ = open_store(&account, Some(&crypto)).await.unwrap().close().await;
             assert!(open_store(&account, None).await.is_err());
         });
         // And the index keeps working next to it (plaintext mode stays for unencrypted data).
@@ -720,7 +769,7 @@ mod tests {
         let crypto = crypto::unlock(&dir, "pw", None).unwrap();
         // The old at-rest format: a plaintext store, sealed as a frame (old seal_db).
         block_on(async {
-            open_store(&account, None).await.unwrap().close().await;
+            let _ = open_store(&account, None).await.unwrap().close().await;
         });
         let data = fs::read(account.join("store.db3")).unwrap();
         assert!(data.starts_with(SQLITE_HEADER));
@@ -728,7 +777,7 @@ mod tests {
         fs::remove_file(account.join("store.db3")).unwrap();
 
         block_on(async {
-            open_store(&account, Some(&crypto)).await.unwrap().close().await;
+            let _ = open_store(&account, Some(&crypto)).await.unwrap().close().await;
         });
         // The frame copy is gone, the store file is SQLCipher, no plaintext or export
         // leftovers remain.
@@ -747,11 +796,11 @@ mod tests {
         // A crashed run left the plaintext store.db3 without a frame copy: it holds the
         // newest state and becomes the encrypted store.
         block_on(async {
-            open_store(&account, None).await.unwrap().close().await;
+            let _ = open_store(&account, None).await.unwrap().close().await;
         });
         assert!(fs::read(account.join("store.db3")).unwrap().starts_with(SQLITE_HEADER));
         block_on(async {
-            open_store(&account, Some(&crypto)).await.unwrap().close().await;
+            let _ = open_store(&account, Some(&crypto)).await.unwrap().close().await;
         });
         assert!(!account.join("store.db3.enc").exists());
         let raw = fs::read(account.join("store.db3")).unwrap();

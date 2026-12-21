@@ -24,7 +24,6 @@
 // keep the field names of the .proto source (recipientId, dateSent, …).
 
 use std::collections::HashMap;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -52,6 +51,7 @@ use url::Url;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _};
 use tracing::{info, warn};
 
+use crate::crypto::{self, Crypto};
 use crate::textstyle;
 
 /// How long the answer for the transfer offer may take to arrive on stdin (Corvus shows the
@@ -63,6 +63,11 @@ const TRANSFER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const LONG_POLL_SECONDS: u32 = 60;
 /// Progress notifications to Corvus are throttled to one per this many imported messages.
 const PROGRESS_STEP: usize = 200;
+/// Upper bounds for the archive and the converted history, so a compromised phone cannot fill
+/// the disk or memory through the transfer. Real transfers stay well below these.
+const MAX_ARCHIVE_BYTES: u64 = 1024 * 1024 * 1024;
+const MAX_HISTORY_BYTES: usize = 512 * 1024 * 1024;
+const MAX_IMPORTED_MESSAGES: usize = 1_000_000;
 
 /// Files written into the account directory (or the staging directory while linking).
 pub const HISTORY_FILE: &str = "history-import.jsonl";
@@ -78,6 +83,56 @@ pub fn meta_file(dir: &Path) -> PathBuf {
 }
 pub fn attachments_file(dir: &Path) -> PathBuf {
     dir.join(ATTACHMENTS_FILE)
+}
+
+/// The encrypted variant of a history file path (`<name>.enc`).
+pub fn enc_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    name.push(".enc");
+    path.with_file_name(name)
+}
+
+/// Stores one history file: encrypted when a secret unlocked the data (see crypto.rs),
+/// plaintext otherwise. `name` is bound into the frame authentication.
+fn write_history_file(path: &Path, name: &str, data: &[u8], crypto: Option<&Crypto>) -> anyhow::Result<()> {
+    match crypto {
+        Some(crypto) => crypto.seal_file(crypto::purpose::HISTORY, name, &enc_path(path), data),
+        None => std::fs::write(path, data).with_context(|| format!("cannot write {}", path.display())),
+    }
+}
+
+/// Reads one history file. With a secret the encrypted frame is required: a plaintext file
+/// in its place could be planted by a local attacker (L1) and is not accepted.
+pub fn read_history_file(path: &Path, name: &str, crypto: Option<&Crypto>) -> anyhow::Result<Option<Vec<u8>>> {
+    match crypto {
+        Some(crypto) => {
+            let enc = enc_path(path);
+            if !enc.exists() {
+                return Ok(None);
+            }
+            Ok(Some(crypto.read_encrypted(crypto::purpose::HISTORY, name, &enc)?))
+        }
+        None => match std::fs::read(path) {
+            Ok(data) => Ok(Some(data)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e).with_context(|| format!("cannot read {}", path.display())),
+        },
+    }
+}
+
+/// Removes the transferred history (the JSONL and its meta file); the attachment pointer
+/// index stays. Plaintext files are wiped before they are unlinked.
+pub fn clear_history(dir: &Path) {
+    for path in [history_file(dir), meta_file(dir)] {
+        crate::store::wipe_and_remove(&path);
+        crate::store::wipe_and_remove(&enc_path(&path));
+    }
+}
+
+/// The attachment pointer index recorded by the history transfer, if any.
+pub fn attachment_index(dir: &Path, crypto: Option<&Crypto>) -> Option<Value> {
+    let data = read_history_file(&attachments_file(dir), ATTACHMENTS_FILE, crypto).ok()??;
+    serde_json::from_slice(&data).ok()
 }
 
 /// The capabilities the phone reads from the QR code's URL (comma-separated `capabilities`
@@ -96,9 +151,9 @@ pub fn with_link_capabilities(mut url: Url) -> Url {
 }
 
 /// True when a finished import can be served (meta says done; the JSONL has the messages).
-pub fn import_available(dir: &Path) -> Option<usize> {
-    let meta = std::fs::read_to_string(meta_file(dir)).ok()?;
-    let meta: Value = serde_json::from_str(&meta).ok()?;
+pub fn import_available(dir: &Path, crypto: Option<&Crypto>) -> Option<usize> {
+    let meta = read_history_file(&meta_file(dir), META_FILE, crypto).ok()??;
+    let meta: Value = serde_json::from_slice(&meta).ok()?;
     if meta.get("done")?.as_bool()? {
         Some(meta.get("count").and_then(|c| c.as_u64()).unwrap_or(0) as usize)
     } else {
@@ -235,7 +290,12 @@ async fn download_archive(push: &PushService, cdn: u32, key: &str, path: &Path) 
         bail!("archive download answered HTTP {status}");
     }
     let mut file = tokio::fs::File::create(path).await?;
+    let mut downloaded = 0u64;
     while let Some(chunk) = response.chunk().await? {
+        downloaded = downloaded.saturating_add(chunk.len() as u64);
+        if downloaded > MAX_ARCHIVE_BYTES {
+            bail!("the history archive exceeds the size limit");
+        }
         file.write_all(&chunk).await?;
     }
     file.flush().await?;
@@ -246,8 +306,8 @@ async fn download_archive(push: &PushService, cdn: u32, key: &str, path: &Path) 
 /// like the official clients do for a link-and-sync transfer (libsignal's MessageBackupKey,
 /// backup id version 1, no forward-secrecy token for this purpose).
 fn message_backup_key(ephemeral_key: [u8; 32], aci: &Aci) -> MessageBackupKey {
-    // Presage still supplies the v0.99.0 Aci type, while BackupKey v0.109.0 expects
-    // libsignal-core's v0.109.0 Aci. The service ID binary representation is the same
+    // Presage supplies the v0.108.2 Aci type, while BackupKey v0.109.3 expects
+    // libsignal-core's v0.109.3 Aci. The service ID binary representation is the same
     // protocol-level 16-byte UUID, so bridge the Rust type boundary explicitly.
     let backup_aci_bytes: [u8; 16] = aci
         .service_id_binary()
@@ -276,6 +336,7 @@ pub async fn run(
     dir: &Path,
     ephemeral_key: [u8; 32],
     self_info: SelfInfo,
+    crypto: Option<&Crypto>,
     mut progress: impl FnMut(usize),
 ) -> anyhow::Result<Option<usize>> {
     info!("waiting for the phone to upload the history archive");
@@ -285,9 +346,12 @@ pub async fn run(
         return Ok(None);
     };
     let archive = dir.join(ARCHIVE_TMP);
-    download_archive(push, cdn, &key, &archive).await?;
+    if let Err(e) = download_archive(push, cdn, &key, &archive).await {
+        let _ = std::fs::remove_file(&archive);
+        return Err(e);
+    }
     let aci = Aci::from_uuid_bytes(Uuid::parse_str(&self_info.aci)?.into_bytes());
-    let imported = import_frames(&archive, ephemeral_key, &aci, &self_info, dir, &mut progress).await;
+    let imported = import_frames(&archive, ephemeral_key, &aci, &self_info, dir, crypto, &mut progress).await;
     let _ = std::fs::remove_file(&archive);
     imported
 }
@@ -299,6 +363,7 @@ async fn import_frames(
     aci: &Aci,
     self_info: &SelfInfo,
     dir: &Path,
+    crypto: Option<&Crypto>,
     progress: &mut impl FnMut(usize),
 ) -> anyhow::Result<Option<usize>> {
     let key = message_backup_key(ephemeral_key, aci);
@@ -314,7 +379,9 @@ async fn import_frames(
     let mut count = 0usize;
     let mut report = 0usize;
 
-    let mut out = std::io::BufWriter::new(std::fs::File::create(history_file(dir))?);
+    // Buffered first: with a secret the whole file becomes one authenticated frame, and a
+    // failed run leaves no partial history behind.
+    let mut out: Vec<u8> = Vec::new();
     while let Some(raw) = reader.read_next().await? {
         if !saw_info {
             // The first item is the BackupInfo header, not a frame.
@@ -326,19 +393,26 @@ async fn import_frames(
         let frame = Frame::parse_from_bytes(&raw)?;
         for envelope in state.convert(frame)? {
             serde_json::to_writer(&mut out, &envelope)?;
-            out.write_all(b"\n")?;
+            out.extend_from_slice(b"\n");
+            if out.len() > MAX_HISTORY_BYTES {
+                bail!("the transferred history exceeds the size limit");
+            }
             count += 1;
+            if count > MAX_IMPORTED_MESSAGES {
+                bail!("the transferred history has too many messages");
+            }
             if count - report >= PROGRESS_STEP {
                 report = count;
                 progress(count);
             }
         }
     }
-    out.flush()?;
 
-    std::fs::write(attachments_file(dir), serde_json::to_vec(&Value::Object(state.attachments.clone()))?)?;
+    write_history_file(&history_file(dir), HISTORY_FILE, &out, crypto)?;
+    let attachments = serde_json::to_vec(&Value::Object(state.attachments.clone()))?;
+    write_history_file(&attachments_file(dir), ATTACHMENTS_FILE, &attachments, crypto)?;
     let meta = json!({"done": true, "count": count, "finishedAt": crate::daemon::now_ms()});
-    std::fs::write(meta_file(dir), serde_json::to_vec(&meta)?)?;
+    write_history_file(&meta_file(dir), META_FILE, &serde_json::to_vec(&meta)?, crypto)?;
     progress(count);
     Ok(Some(count))
 }
@@ -1314,7 +1388,7 @@ mod archive_tests {
 
         let self_info = SelfInfo { aci: aci_uuid.to_string(), number: "+49333".into() };
         let mut progress_calls = Vec::new();
-        let imported = import_frames(&archive, ephemeral, &aci, &self_info, &dir, &mut |n| progress_calls.push(n))
+        let imported = import_frames(&archive, ephemeral, &aci, &self_info, &dir, None, &mut |n| progress_calls.push(n))
             .await
             .unwrap();
         assert_eq!(imported, Some(1));
@@ -1334,14 +1408,53 @@ mod archive_tests {
         // A wrong key must fail the HMAC check, never yield plaintext.
         let bad = dir.join("bad.bin");
         std::fs::write(&bad, build_archive([7u8; 32], &aci)).unwrap();
-        let result = import_frames(&bad, [99u8; 32], &aci, &self_info, &dir, &mut |_| {}).await;
+        let result = import_frames(&bad, [99u8; 32], &aci, &self_info, &dir, None, &mut |_| {}).await;
         assert!(result.is_err());
         // The failed run must not have written importable state: remove the good run's files
         // and the failed run has nothing left to serve.
         std::fs::remove_file(history_file(&dir)).unwrap();
         std::fs::remove_file(meta_file(&dir)).unwrap();
-        assert_eq!(import_available(&dir), None);
+        assert_eq!(import_available(&dir, None), None);
 
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn encrypted_history_files_stay_off_disk_as_plaintext() {
+        let ephemeral = [42u8; 32];
+        let aci_uuid = Uuid::parse_str("33333333-3333-4333-8333-333333333333").unwrap();
+        let aci = Aci::from_uuid_bytes(aci_uuid.into_bytes());
+        let dir = std::env::temp_dir().join(format!("corvus-transfer-enc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let crypto = crypto::unlock(&dir, "pw", None).unwrap();
+
+        let archive = dir.join("archive.bin");
+        std::fs::write(&archive, build_archive(ephemeral, &aci)).unwrap();
+        let self_info = SelfInfo { aci: aci_uuid.to_string(), number: "+49333".into() };
+        let imported = import_frames(&archive, ephemeral, &aci, &self_info, &dir, Some(&crypto), &mut |_| {})
+            .await
+            .unwrap();
+        assert_eq!(imported, Some(1));
+
+        // No plaintext history file exists, and the frames do not expose the message text.
+        for plain in [history_file(&dir), meta_file(&dir), attachments_file(&dir)] {
+            assert!(!plain.exists(), "plaintext file left behind: {}", plain.display());
+            let raw = std::fs::read(enc_path(&plain)).unwrap();
+            assert!(!raw.windows(6).any(|w| w == b"hello"), "plaintext inside {}", plain.display());
+        }
+        // Only the secret opens it; a plaintext file planted in place is refused.
+        assert_eq!(import_available(&dir, Some(&crypto)), Some(1));
+        let other = crypto::unlock(&std::env::temp_dir().join(format!("corvus-transfer-none-{}", std::process::id())), "other", None).unwrap();
+        assert_eq!(import_available(&dir, Some(&other)), None);
+        std::fs::remove_file(enc_path(&meta_file(&dir))).unwrap();
+        std::fs::write(meta_file(&dir), br#"{"done":true,"count":9}"#).unwrap();
+        assert_eq!(import_available(&dir, Some(&crypto)), None);
+
+        clear_history(&dir);
+        assert!(!enc_path(&history_file(&dir)).exists());
+        assert!(!meta_file(&dir).exists());
+        assert_eq!(import_available(&dir, Some(&crypto)), None);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

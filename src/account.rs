@@ -58,6 +58,7 @@ impl Daemon {
             }
         }
         *self.storage_state.borrow_mut() = state;
+        self.persist_storage();
         tokio::task::spawn_local(self.sync_sticker_packs());
     }
 
@@ -123,16 +124,19 @@ impl Daemon {
             })
             .collect();
         self.write_storage(&changes).await?;
-        let mut state = self.storage_state.borrow_mut();
-        for t in targets {
-            match (t, blocked) {
-                (Target::Contact(u), true) => drop(state.blocked.insert(u)),
-                (Target::Contact(u), false) => drop(state.blocked.remove(&u)),
-                (Target::Group(k), true) => drop(state.blocked_groups.insert(k)),
-                (Target::Group(k), false) => drop(state.blocked_groups.remove(&k)),
-                (Target::Account, _) => {}
+        {
+            let mut state = self.storage_state.borrow_mut();
+            for t in targets {
+                match (t, blocked) {
+                    (Target::Contact(u), true) => drop(state.blocked.insert(u)),
+                    (Target::Contact(u), false) => drop(state.blocked.remove(&u)),
+                    (Target::Group(k), true) => drop(state.blocked_groups.insert(k)),
+                    (Target::Group(k), false) => drop(state.blocked_groups.remove(&k)),
+                    (Target::Account, _) => {}
+                }
             }
         }
+        self.persist_storage();
         Ok(json!({}))
     }
 
@@ -148,6 +152,7 @@ impl Daemon {
             }])
             .await?;
             self.storage_state.borrow_mut().hidden.remove(&uuid);
+            self.persist_storage();
         }
         Ok(json!({}))
     }

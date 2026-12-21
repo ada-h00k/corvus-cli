@@ -168,6 +168,9 @@ impl Daemon {
         // Fail closed (L1): a trust store that cannot be opened (replaced, corrupt, wrong
         // secret) stops the run instead of accepting every key again as unverified.
         let trust = TrustStore::load(account_dir, crypto.clone())?;
+        // The last known blocked/hidden/archived state: enforced from the first message on,
+        // even before (or without) a successful storage-service read.
+        let storage_state = crate::storage::load_local(account_dir, crypto.as_ref())?;
         let (receipt_tx, receipt_rx) = mpsc::unbounded_channel();
         let (download_tx, download_rx) = mpsc::channel(DOWNLOAD_QUEUE_CAPACITY);
         let daemon = Rc::new(Self {
@@ -175,7 +178,7 @@ impl Daemon {
             out,
             trust: RefCell::new(trust),
             group_extras: Default::default(),
-            storage_state: Default::default(),
+            storage_state: RefCell::new(storage_state),
             attachments,
             account_dir: account_dir.to_path_buf(),
             crypto,
@@ -479,6 +482,14 @@ impl Daemon {
 
     pub(crate) fn store(&self) -> &SqliteStore {
         self.manager.store()
+    }
+
+    /// Writes the blocked/hidden/archived state to the account directory, so the next start
+    /// enforces it even when the storage service cannot be read.
+    pub(crate) fn persist_storage(&self) {
+        if let Err(e) = crate::storage::save_local(&self.account_dir, self.crypto.as_ref(), &self.storage_state.borrow()) {
+            warn!(%e, "cannot save the local storage state");
+        }
     }
 
     // ---- people and groups ----------------------------------------------------------------
@@ -792,7 +803,6 @@ impl Daemon {
 
     pub async fn receive_loop(self: Rc<Self>) {
         let mut delay = Duration::from_secs(1);
-        let mut requested_contacts = false;
         loop {
             let mut m = self.manager.clone();
             match m.receive_messages().await {
@@ -803,19 +813,6 @@ impl Daemon {
                         match item {
                             Received::QueueEmpty => {
                                 debug!("message queue drained");
-                                let no_contacts = self.store().contacts().await.map(|c| c.count() == 0).unwrap_or(false);
-                                if !requested_contacts && no_contacts {
-                                    // Fresh link: ask the primary device for its contacts.
-                                    requested_contacts = true;
-                                    if let Err(e) = self.manager.clone().request_contacts().await {
-                                        warn!(%e, "cannot request contacts");
-                                    }
-                                }
-                            }
-                            Received::Contacts => {
-                                info!("contacts synchronised");
-                                self.reload_directory().await;
-                                self.clone().refresh_storage().await;
                             }
                             Received::DecryptionError(sender) => {
                                 // Some undecryptable envelopes can coexist with successfully
@@ -905,7 +902,9 @@ impl Daemon {
             // The phone changed the storage service (blocked someone, archived a chat, …).
             if let ContentBody::SynchronizeMessage(sync) = &content.body {
                 if matches!(sync.content, Some(SyncContent::FetchLatest(_))) {
-                    self.refresh_storage().await;
+                    self.clone().refresh_storage().await;
+                    // presage synced the storage records into the store before this event.
+                    self.reload_directory().await;
                     return false;
                 }
             }
@@ -990,6 +989,9 @@ impl Daemon {
         // too (F1). The index below remembers which stored files belonged to which message.
         if let Some(timestamp) = remote_delete_target(&content.body) {
             for id in self.attachment_index.borrow_mut().take(sender, timestamp).unwrap_or_default() {
+                if !valid_attachment_id(&id) {
+                    continue;
+                }
                 if let Err(e) = tokio::fs::remove_file(self.attachments.join(&id)).await {
                     debug!(%e, id, "cannot remove the attachment of a remotely deleted message");
                 }
@@ -1892,14 +1894,13 @@ impl Daemon {
 
     /// The CDN pointer the history transfer recorded for an imported attachment id.
     fn transfer_pointer(&self, id: &str) -> Option<AttachmentPointer> {
-        let index = std::fs::read(crate::transfer::attachments_file(&self.account_dir)).ok()?;
-        let index: Value = serde_json::from_slice(&index).ok()?;
+        let index = crate::transfer::attachment_index(&self.account_dir, self.crypto.as_ref())?;
         crate::transfer::pointer_from_index(index.get(id)?)
     }
 
     /// Whether a chat history transfer was imported while linking (listHistoryImport).
     fn list_history_import(&self) -> RpcResult {
-        match crate::transfer::import_available(&self.account_dir) {
+        match crate::transfer::import_available(&self.account_dir, self.crypto.as_ref()) {
             Some(count) => Ok(json!({"available": true, "count": count})),
             None => Ok(json!({"available": false})),
         }
@@ -1909,12 +1910,19 @@ impl Daemon {
     /// paginated by line index. Served only after the import finished (meta says done). The
     /// lines are read from disk once and cached for the rest of the replay.
     fn fetch_history_import(&self, p: &Params) -> RpcResult {
-        if crate::transfer::import_available(&self.account_dir).is_none() {
+        if crate::transfer::import_available(&self.account_dir, self.crypto.as_ref()).is_none() {
             return Ok(json!({"messages": [], "nextCursor": Value::Null}));
         }
         let mut cache = self.history_lines.borrow_mut();
         if cache.is_none() {
-            let content = std::fs::read_to_string(crate::transfer::history_file(&self.account_dir))
+            let data = crate::transfer::read_history_file(
+                &crate::transfer::history_file(&self.account_dir),
+                crate::transfer::HISTORY_FILE,
+                self.crypto.as_ref(),
+            )
+            .map_err(|e| RpcError::failed(format!("cannot read the transferred history: {e}")))?
+            .ok_or_else(|| RpcError::failed("cannot read the transferred history"))?;
+            let content = String::from_utf8(data)
                 .map_err(|e| RpcError::failed(format!("cannot read the transferred history: {e}")))?;
             *cache = Some(content.lines().map(str::to_owned).collect());
         }
@@ -1936,13 +1944,7 @@ impl Daemon {
     /// stays: Corvus fetches imported attachments by id long after the replay.
     fn clear_history_import(&self) -> RpcResult {
         *self.history_lines.borrow_mut() = None;
-        for file in [crate::transfer::history_file(&self.account_dir), crate::transfer::meta_file(&self.account_dir)] {
-            if let Err(e) = std::fs::remove_file(&file) {
-                if e.kind() != std::io::ErrorKind::NotFound {
-                    warn!(path = %file.display(), %e, "cannot remove the transferred history");
-                }
-            }
-        }
+        crate::transfer::clear_history(&self.account_dir);
         Ok(json!({}))
     }
 
@@ -2244,7 +2246,9 @@ impl AttachmentIndex {
         let path = account_dir.join(Self::NAME);
         let enc_path = path.with_extension("json.enc");
         let entries = match crypto {
-            Some(crypto) => match crypto.read_file(crypto::purpose::ATTACH, Self::NAME, &enc_path) {
+            // Fail closed (L1): only a real frame is accepted; a plaintext file in place of
+            // the encrypted index is a plant and is not read.
+            Some(crypto) => match crypto.read_encrypted(crypto::purpose::ATTACH, Self::NAME, &enc_path) {
                 Ok(data) => parse_index(&data),
                 Err(e) if enc_path.exists() => {
                     warn!(%e, "cannot read the attachment index; remote deletes will not free their files");
@@ -2258,6 +2262,7 @@ impl AttachmentIndex {
     }
 
     fn remember(&mut self, sender: Uuid, timestamp: u64, ids: Vec<String>) {
+        let ids: Vec<String> = ids.into_iter().filter(|id| valid_attachment_id(id)).collect();
         if timestamp == 0 || ids.is_empty() {
             return;
         }
@@ -2290,7 +2295,7 @@ impl AttachmentIndex {
                 crypto.seal_file(crypto::purpose::ATTACH, Self::NAME, &self.path.with_extension("json.enc"), data.as_bytes())
             }
             // Plaintext mode: before any secret unlocked this data (see crypto.rs).
-            None => crate::store::write_private_file(&self.path, data.as_bytes()).map_err(anyhow::Error::from),
+            None => crypto::write_atomic(&self.path, data.as_bytes()),
         };
         if let Err(e) = written {
             warn!(%e, "cannot save the attachment index");
@@ -2298,11 +2303,19 @@ impl AttachmentIndex {
     }
 }
 
+/// Parses the stored index. Ids are filtered to file-name-safe values here already, so a
+/// tampered index can never point outside the attachments directory.
 fn parse_index(data: &[u8]) -> BTreeMap<String, (u64, Vec<String>)> {
     let mut out = BTreeMap::new();
     if let Some(Value::Object(map)) = serde_json::from_slice(data).ok() {
         for (key, value) in map {
-            let ids = value["ids"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect::<Vec<String>>());
+            let ids = value["ids"].as_array().map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str())
+                    .filter(|id| valid_attachment_id(id))
+                    .map(str::to_owned)
+                    .collect::<Vec<String>>()
+            });
             if let (Some(ids), Some(added)) = (ids, value["added"].as_u64()) {
                 out.insert(key, (added, ids));
             }
@@ -2311,17 +2324,28 @@ fn parse_index(data: &[u8]) -> BTreeMap<String, (u64, Vec<String>)> {
     out
 }
 
-async fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let tmp = path.with_extension("part");
-    // 0600 from the moment of creation (L7), like crypto::write_atomic's files; narrowing the
-    // permissions afterwards leaves a window a second could read.
+async fn open_private_new(path: &Path) -> std::io::Result<tokio::fs::File> {
     let mut options = tokio::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     options.mode(0o600);
+    options.open(path).await
+}
+
+async fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("part");
+    // 0600 from the moment of creation (L7), and never following an existing entry (a leftover
+    // temp file or planted symlink is removed first).
+    let mut f = match open_private_new(&tmp).await {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            open_private_new(&tmp).await?
+        }
+        Err(e) => return Err(e),
+    };
     {
         use tokio::io::AsyncWriteExt as _;
-        let mut f = options.open(&tmp).await?;
         f.write_all(data).await?;
     }
     tokio::fs::rename(tmp, path).await
@@ -2453,6 +2477,28 @@ mod attachment_index_tests {
         // And a restart (with the same secret) reads them back.
         let mut again = AttachmentIndex::load(&dir, Some(&crypto::unlock(&dir, "pw", None).unwrap()));
         assert_eq!(again.take(SENDER, 5).unwrap(), ["file1"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_plaintext_index_in_place_of_the_frame_is_refused_and_bad_ids_are_dropped() {
+        let dir = tmp("planted");
+        let crypto = crypto::unlock(&dir, "pw", None).unwrap();
+        // A planted plaintext index in place of the encrypted file is not trusted (L1).
+        std::fs::write(
+            dir.join("attachments-index.json.enc"),
+            format!(r#"{{"{SENDER}:5":{{"added":1,"ids":["a1","../../secret"]}}}}"#),
+        )
+        .unwrap();
+        let mut planted = AttachmentIndex::load(&dir, Some(&crypto));
+        assert!(planted.take(SENDER, 5).is_none());
+        // An id outside the file-name-safe set never survives loading or saving.
+        let mut index = AttachmentIndex::load(&dir, None);
+        index.remember(SENDER, 7, vec!["../escape".into(), "ok1".into()]);
+        let saved = std::fs::read_to_string(dir.join("attachments-index.json")).unwrap();
+        assert!(!saved.contains("escape"));
+        let mut reloaded = AttachmentIndex::load(&dir, None);
+        assert_eq!(reloaded.take(SENDER, 7).unwrap(), ["ok1"]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

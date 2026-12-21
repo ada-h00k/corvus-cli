@@ -6,6 +6,7 @@
 // protobuf definitions don't know (newer clients') survive the write.
 
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 use presage::libsignal_service::prelude::{ProtobufMessage, Uuid};
 use presage::libsignal_service::StorageService;
@@ -16,7 +17,10 @@ use presage::proto::sync_message::fetch_latest::Type as FetchType;
 use presage::proto::sync_message::{Content as SyncContent, FetchLatest};
 use presage::proto::{ContactRecord, StorageRecord, SyncMessage, WriteOperation};
 use rand::RngCore;
+use serde_json::{json, Value as Json};
 use tracing::{info, warn};
+
+use crate::crypto::{self, Crypto};
 
 // Field numbers in StorageService.proto.
 const STORAGE_RECORD_CONTACT: u32 = 1;
@@ -360,6 +364,104 @@ fn sticker_record(record: &[u8]) -> StickerRecord {
     StickerRecord::Installed(StickerPackSync { id, key, position })
 }
 
+// ---- local copy of the enforced state -------------------------------------------------------
+
+/// The last known blocked/hidden/archived state, kept in the account directory so blocking
+/// works before (or without) a successful storage-service read. With a secret it is encrypted
+/// and a plaintext replacement is refused (L1), like the trust store.
+const LOCAL_STATE_FILE: &str = "storage-state.json";
+
+fn local_state_enc_path(account_dir: &Path) -> PathBuf {
+    account_dir.join(format!("{LOCAL_STATE_FILE}.enc"))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    if text.len() % 2 != 0 {
+        return None;
+    }
+    (0..text.len()).step_by(2).map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok()).collect()
+}
+
+fn uuid_list(value: &Json) -> HashSet<Uuid> {
+    value
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str().and_then(|s| Uuid::parse_str(s).ok())).collect())
+        .unwrap_or_default()
+}
+
+fn group_list(value: &Json) -> HashSet<[u8; 32]> {
+    value
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().and_then(unhex))
+                .filter_map(|b| <[u8; 32]>::try_from(b.as_slice()).ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Loads the local copy of the enforced state. A missing file is an empty state; a corrupt
+/// or replaced one is an error when it belongs to encrypted data (fail closed).
+pub fn load_local(account_dir: &Path, crypto: Option<&Crypto>) -> anyhow::Result<State> {
+    let path = account_dir.join(LOCAL_STATE_FILE);
+    let bytes = match crypto {
+        Some(crypto) => {
+            let enc = local_state_enc_path(account_dir);
+            if enc.exists() {
+                Some(crypto.read_encrypted(crypto::purpose::STORAGE, LOCAL_STATE_FILE, &enc)?)
+            } else if path.exists() {
+                anyhow::bail!(
+                    "{} is a plaintext storage state, but this data is encrypted; refusing to trust a replaced file",
+                    path.display()
+                );
+            } else {
+                None
+            }
+        }
+        None => std::fs::read(&path).ok(),
+    };
+    let mut state = State::default();
+    let Some(bytes) = bytes else { return Ok(state) };
+    let Ok(Json::Object(map)) = serde_json::from_slice(&bytes) else {
+        anyhow::bail!("{} cannot be parsed as a storage state", path.display());
+    };
+    let get = |key: &str| map.get(key).cloned().unwrap_or(Json::Null);
+    state.blocked = uuid_list(&get("blocked"));
+    state.hidden = uuid_list(&get("hidden"));
+    state.archived = uuid_list(&get("archived"));
+    state.blocked_numbers = get("blockedNumbers")
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+        .unwrap_or_default();
+    state.blocked_groups = group_list(&get("blockedGroups"));
+    state.archived_groups = group_list(&get("archivedGroups"));
+    Ok(state)
+}
+
+/// Writes the local copy of the enforced state (encrypted when a secret unlocked the data).
+pub fn save_local(account_dir: &Path, crypto: Option<&Crypto>, state: &State) -> anyhow::Result<()> {
+    let path = account_dir.join(LOCAL_STATE_FILE);
+    let seen = |set: &HashSet<Uuid>| -> Vec<String> { set.iter().map(Uuid::to_string).collect() };
+    let value = json!({
+        "blocked": seen(&state.blocked),
+        "hidden": seen(&state.hidden),
+        "archived": seen(&state.archived),
+        "blockedNumbers": state.blocked_numbers.iter().collect::<Vec<_>>(),
+        "blockedGroups": state.blocked_groups.iter().map(|k| hex(k)).collect::<Vec<_>>(),
+        "archivedGroups": state.archived_groups.iter().map(|k| hex(k)).collect::<Vec<_>>(),
+    });
+    let data = serde_json::to_vec(&value)?;
+    match crypto {
+        Some(crypto) => crypto.seal_file(crypto::purpose::STORAGE, LOCAL_STATE_FILE, &local_state_enc_path(account_dir), &data),
+        None => crypto::write_atomic(&path, &data),
+    }
+}
+
 // ---- writing -------------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
@@ -617,6 +719,37 @@ mod tests {
         let l = a.username_link.unwrap();
         assert_eq!(l.entropy, vec![1; 32]);
         assert_eq!(l.server_id, vec![2; 16]);
+    }
+
+    #[test]
+    fn local_state_roundtrips_and_is_encrypted() {
+        let dir = std::env::temp_dir().join(format!("corvus-storage-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let crypto = crypto::unlock(&dir, "pw", None).unwrap();
+        let mut state = State::default();
+        let blocked = Uuid::from_u128(5);
+        let hidden = Uuid::from_u128(6);
+        state.blocked.insert(blocked);
+        state.hidden.insert(hidden);
+        state.blocked_groups.insert([9u8; 32]);
+        save_local(&dir, Some(&crypto), &state).unwrap();
+        // Nothing of it is readable on disk.
+        assert!(!dir.join(LOCAL_STATE_FILE).exists());
+        let raw = std::fs::read(dir.join(format!("{LOCAL_STATE_FILE}.enc"))).unwrap();
+        assert!(!raw.windows(4).any(|w| w == b"blocked"));
+        let loaded = load_local(&dir, Some(&crypto)).unwrap();
+        assert!(loaded.blocked.contains(&blocked));
+        assert!(loaded.hidden.contains(&hidden));
+        assert!(loaded.blocked_groups.contains(&[9u8; 32]));
+        assert!(!loaded.loaded);
+        // A plaintext replacement is refused when the data is encrypted (L1).
+        std::fs::remove_file(dir.join(format!("{LOCAL_STATE_FILE}.enc"))).unwrap();
+        std::fs::write(dir.join(LOCAL_STATE_FILE), br#"{"blocked":[]}"#).unwrap();
+        assert!(load_local(&dir, Some(&crypto)).is_err());
+        // Without a secret the plaintext file is the real one.
+        assert!(load_local(&dir, None).unwrap().blocked.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -45,9 +45,9 @@ The PKGBUILD uses the matching version tag and locked Cargo dependencies.
 
 The project currently uses Corvus integration branches of
 [presage](https://github.com/ada-h00k/presage) and
-[libsignal-service-rs](https://github.com/ada-h00k/libsignal-service-rs), both on the
-`corvus` branch. They contain functionality not yet available upstream and are pinned
-through the dependency configuration.
+[libsignal-service-rs](https://github.com/ada-h00k/libsignal-service-rs), on the `corvus`
+and `contact-aci` branches. They contain functionality not yet available upstream and are
+pinned through the dependency configuration.
 
 For local development, clone both repositories next to this one. The presage dependency
 can be overridden in an uncommitted Cargo config:
@@ -57,6 +57,18 @@ can be overridden in an uncommitted Cargo config:
 presage = { path = "../presage/presage" }
 presage-store-sqlite = { path = "../presage/presage-store-sqlite" }
 ```
+
+## Dependency audit
+
+`cargo audit` runs in the release workflow. Its remaining warnings are all inherited from
+pinned upstream crates and cannot be fixed in this repository without moving the forks:
+
+- `heapless` 0.7 (unsound notices) and `atomic-polyfill` come from `phonenumber` (in
+  `libsignal-service`) depending on `postcard` with its default `heapless-cas` feature.
+- `proc-macro-error2` (unmaintained) comes from `hax-lib` 0.3.7, which `libcrux-*` 0.0.10
+  pins; libsignal `v0.108.2` and `v0.109.3` both use those crates.
+- `bincode` 1.3.3 and `chrono` 0.4.46 (unmaintained) are used by the libsignal crates
+  (zkgroup, libsignal-net, libsignal-service) and are part of their public API.
 
 ## Behaviour
 
