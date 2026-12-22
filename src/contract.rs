@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 
 use crate::envelope::{self, Directory, Person};
 use crate::groupops::Extras;
-use crate::{groups, rpc};
+use crate::{daemon, groups, rpc};
 
 const ALICE: Uuid = Uuid::from_u128(0x1111_1111_1111_4111_8111_1111_1111_1111);
 const BOB: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2222);
@@ -328,6 +328,7 @@ fn cases() -> Value {
         "groupTyping": notification(ALICE, ContentBody::TypingMessage(typing)),
         "untrustedSticker": untrusted_sticker,
         "listGroups": [listed],
+        "contactProfile": daemon::contact_profile_value("Alice", "", "+49111", "Hello there"),
     })
 }
 

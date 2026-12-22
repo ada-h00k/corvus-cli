@@ -38,6 +38,12 @@
       }
     }
   },
+  "contactProfile": {
+    "about": "Hello there",
+    "address": "+49111",
+    "name": "Alice",
+    "username": ""
+  },
   "delete": {
     "jsonrpc": "2.0",
     "method": "receive",

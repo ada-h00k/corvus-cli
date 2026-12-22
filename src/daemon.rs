@@ -15,6 +15,7 @@ use presage::libsignal_service::protocol::{
     Aci, DeviceId, IdentityKey, IdentityKeyStore, Pni, ProtocolAddress, ServiceId,
 };
 use presage::libsignal_service::sender::AttachmentSpec;
+use presage::libsignal_service::Profile;
 use presage::manager::Registered;
 use presage::model::groups::Group;
 use presage::model::messages::Received;
@@ -497,12 +498,59 @@ impl Daemon {
     pub(crate) async fn profile_name(&self, uuid: Uuid) -> Option<String> {
         let key = self.store().profile_key(&ServiceId::Aci(uuid.into())).await.ok()??;
         let profile = self.store().profile(uuid, key).await.ok()??;
-        let name = profile.name?;
-        let full = match name.family_name {
-            Some(family) if !family.is_empty() => format!("{} {}", name.given_name, family),
-            _ => name.given_name,
+        profile_display_name(&profile)
+    }
+
+    /// Contact profile for the Corvus profile card. Fresh profile fields are
+    /// fetched when the contact has a profile key; the stored copy is the
+    /// fallback when the network request fails.
+    async fn get_contact_profile(&self, p: &Params) -> RpcResult {
+        let recipient = self.resolve(p.required_str("recipient")?).await?;
+        let uuid = recipient.raw_uuid();
+        let key = if uuid == self.self_aci {
+            Some(self.manager.registration_data().profile_key())
+        } else {
+            match self.store().profile_key(&recipient).await {
+                Ok(Some(key)) => Some(key),
+                _ => self
+                    .storage_state
+                    .borrow()
+                    .people
+                    .get(&uuid)
+                    .and_then(|person| person.profile_key)
+                    .map(ProfileKey::create),
+            }
         };
-        (!full.trim().is_empty()).then_some(full)
+        let profile = if let Some(key) = key {
+            match self.manager.clone().retrieve_profile_by_uuid(uuid, key).await {
+                Ok(profile) => Some(profile),
+                Err(e) => {
+                    debug!(%e, "cannot fetch the contact profile; using the stored copy");
+                    self.store().profile(uuid, key).await.ok().flatten()
+                }
+            }
+        } else {
+            None
+        };
+        let local = self.dir.borrow().get(&uuid);
+        let state_person = self.storage_state.borrow().people.get(&uuid).cloned();
+        let name = profile
+            .as_ref()
+            .and_then(profile_display_name)
+            .or_else(|| state_person.as_ref().and_then(|person| person.profile_name.clone()))
+            .or_else(|| state_person.as_ref().and_then(|person| person.system_name.clone()))
+            .or_else(|| local.name.clone())
+            .unwrap_or_default();
+        let address = local
+            .number
+            .or_else(|| state_person.as_ref().and_then(|person| person.number.clone()))
+            .unwrap_or_else(|| uuid.to_string());
+        let about = profile
+            .as_ref()
+            .and_then(|profile| profile.about.clone())
+            .unwrap_or_default();
+        // Signal profiles carry no separate username field.
+        Ok(contact_profile_value(&name, "", &address, &about))
     }
 
     /// Refreshes the people from the contacts; people known otherwise (who wrote, group members)
@@ -1208,6 +1256,7 @@ impl Daemon {
             "downloadAttachment" => self.download_attachment(p).await,
             "deleteAttachment" => self.delete_attachment(p).await,
             "getAvatar" => self.get_avatar(p).await,
+            "getContactProfile" => self.get_contact_profile(p).await,
             "updateContact" => self.update_contact(p).await,
             "listIdentities" => self.list_identities(p).await,
             "updateGroup" => self.update_group(p).await,
@@ -2373,6 +2422,66 @@ pub(crate) async fn save_attachment(path: &Path, name: &str, data: &[u8], crypto
         None => write_private(path, data).await?,
     }
     Ok(())
+}
+
+
+/// The display name of a Signal profile: given name plus family name when one
+/// is set, else the non-empty part alone.
+pub(crate) fn profile_display_name(profile: &Profile) -> Option<String> {
+    let name = profile.name.as_ref()?;
+    let given = name.given_name.trim();
+    let family = name.family_name.as_deref().unwrap_or("").trim();
+    let full = match (given.is_empty(), family.is_empty()) {
+        (true, true) => return None,
+        (true, false) => family.to_owned(),
+        (false, true) => given.to_owned(),
+        (false, false) => format!("{given} {family}"),
+    };
+    Some(full)
+}
+
+/// The neutral contact-profile shape Corvus reads from `getContactProfile`.
+pub(crate) fn contact_profile_value(name: &str, username: &str, address: &str, about: &str) -> Value {
+    json!({
+        "name": name.trim(),
+        "username": username.trim(),
+        "address": address.trim(),
+        "about": about.trim(),
+    })
+}
+
+#[cfg(test)]
+mod contact_profile_tests {
+    use super::*;
+    use presage::libsignal_service::profile_name::ProfileName;
+
+    #[test]
+    fn profile_display_name_joins_the_name_parts() {
+        let profile = Profile {
+            name: Some(ProfileName { given_name: " Bob ".into(), family_name: Some(" Example ".into()) }),
+            ..Default::default()
+        };
+        assert_eq!(profile_display_name(&profile).as_deref(), Some("Bob Example"));
+        let profile = Profile {
+            name: Some(ProfileName { given_name: "Alice".into(), family_name: None }),
+            ..Default::default()
+        };
+        assert_eq!(profile_display_name(&profile).as_deref(), Some("Alice"));
+        let profile = Profile {
+            name: Some(ProfileName { given_name: " ".into(), family_name: Some("".into()) }),
+            ..Default::default()
+        };
+        assert_eq!(profile_display_name(&profile), None);
+    }
+
+    #[test]
+    fn contact_profile_keeps_about_and_address() {
+        let profile = contact_profile_value(" Bob ", "", " +49111 ", " Hello there ");
+        assert_eq!(profile["name"], json!("Bob"));
+        assert_eq!(profile["username"], json!(""));
+        assert_eq!(profile["address"], json!("+49111"));
+        assert_eq!(profile["about"], json!("Hello there"));
+    }
 }
 
 

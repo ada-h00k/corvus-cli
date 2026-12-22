@@ -252,7 +252,7 @@ fn describe(accounts: &Accounts) -> anyhow::Result<()> {
             "receipts", "typing", "polls", "pins", "avatars", "mentions",
             "link_previews", "stickers", "view_once", "disappearing",
             "safety_numbers", "contact_cards", "history_import", "voice_notes",
-            "profiles", "verification"
+            "profiles", "contact_profiles", "verification"
         ]
     });
     println!("{}", serde_json::to_string_pretty(&value)?);

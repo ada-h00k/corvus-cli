@@ -82,6 +82,10 @@ pinned upstream crates and cannot be fixed in this repository without moving the
 - Sticker packs are synchronized with the phone. Packs can be installed from a
   `signal.art` link, and stickers can be sent with `sticker: "packId:stickerId"`.
 - Link previews are generated only when requested by Corvus.
+- `getContactProfile` takes a phone number, UUID or username as `recipient` and returns
+  `name`, `username`, `address` and `about` for the profile card. `username` is empty because
+  Signal profiles have no separate username field; the stored profile is used when fetching a
+  fresh one fails.
 - `listContacts` returns everyone known, like signal-cli: contacts of old syncs, group members and
   people who wrote. Once the storage service has been read, each entry also carries
   `"isContact"`: whether the phone's own contact list has the person (and has not hidden them).
