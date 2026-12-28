@@ -1,7 +1,7 @@
 # Maintainer: ada-h00k
 
 pkgname=corvus-cli
-pkgver=2.1.1
+pkgver=2.1.2
 pkgrel=1
 pkgdesc='Signal backend for Corvus, compatible with signal-cli JSON-RPC'
 arch=('x86_64')
