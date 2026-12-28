@@ -23,7 +23,7 @@ presage = { git = "https://github.com/ada-h00k/presage", rev = "bd6365ba9c51b48a
 presage-store-sqlite = { git = "https://github.com/ada-h00k/presage", rev = "bd6365ba9c51b48a88f34138f31c36bd947c0f82", features = ["cdsi"] }
 
 # Reading the message history archive the phone offers to transfer when linking (Signal's
-# "synchronized start for linked devices"). The backup crates share v0.109.3. Presage's
+# "synchronized start for linked devices"). The backup crates share v0.110.0. Presage's
 # libsignal-service uses v0.108.2; transfer.rs converts its Aci across that version boundary.
 # test-util only makes the generated backup protobuf types public.
 libsignal-account-keys = { git = "https://github.com/signalapp/libsignal", tag = "v0.110.0" }
