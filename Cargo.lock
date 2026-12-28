@@ -236,7 +236,7 @@ dependencies = [
  "displaydoc",
  "hex",
  "libc",
- "libcrux-ml-kem",
+ "libcrux-ml-kem 0.0.10",
  "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.2)",
  "log",
  "prost",
@@ -344,6 +344,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "bindgen"
+version = "0.73.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "787ef8ef523575546b106a58213d6e6b06198a05c2f757258c68a74273670cfa"
+dependencies = [
+ "bitflags",
+ "cexpr",
+ "clang-sys",
+ "log",
+ "prettyplease 0.3.0",
+ "proc-macro2",
+ "quote",
+ "regex",
+ "rustc-hash",
+ "shlex 2.0.1",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -430,7 +449,7 @@ name = "boring-sys"
 version = "5.4.0"
 source = "git+https://github.com/signalapp/boring?tag=signal-v5.4.0#cf8e8093c66fc8b446a2d5bd64a485dc02053473"
 dependencies = [
- "bindgen",
+ "bindgen 0.72.1",
  "cmake",
  "fs_extra",
  "fslock",
@@ -739,8 +758,8 @@ dependencies = [
  "flate2",
  "futures",
  "hmac 0.13.0",
- "libsignal-account-keys 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
- "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
+ "libsignal-account-keys 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
+ "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
  "libsignal-message-backup",
  "mime_guess",
  "presage",
@@ -787,9 +806,21 @@ version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cc7459e07732f6de74001fcf73a3fdfbb0f368e4fd8e2392f4a2206a065e6e95"
 dependencies = [
- "bindgen",
+ "bindgen 0.72.1",
  "cc",
  "pkg-config",
+]
+
+[[package]]
+name = "crabgrind"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3f4bc9b199b6cfdf87ef7960ac7be99306a1ad4d6c442b1c3701cddb22ea47d"
+dependencies = [
+ "bindgen 0.73.2",
+ "cc",
+ "pkg-config",
+ "rustversion",
 ]
 
 [[package]]
@@ -1195,7 +1226,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1610,6 +1641,17 @@ dependencies = [
 
 [[package]]
 name = "hax-lib"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb3bfcfc915e894c331662e4ac76706b777a5956535ea24535f4df30da04b1bf"
+dependencies = [
+ "hax-lib-macros 0.4.2",
+ "num-bigint",
+ "num-traits",
+]
+
+[[package]]
+name = "hax-lib"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04ce2d088d3d46cb20f1136005ebb161316f766b037aa79f9f6f14a0327105d2"
@@ -1634,6 +1676,18 @@ dependencies = [
 
 [[package]]
 name = "hax-lib-macros"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e9010990fcba1d1494047fa433a433be0a5df23653a9784c739f7bba270272e"
+dependencies = [
+ "hax-lib-macros-types 0.4.2",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "hax-lib-macros"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8b31ce88f4a629cf244df7e086b84c915dcb53251268a5ab2cfe9371c3f352d"
@@ -1649,6 +1703,19 @@ name = "hax-lib-macros-types"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eed327e9a28d6ee018a4a9ba842d4ee27e378c8a591d2beb6f42f32b24a02fcb"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "hax-lib-macros-types"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e053e3a5aeb92df47b07323180c5088edc488ca49883a234f6c73255c54cc520"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1741,9 +1808,21 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "812de62ab573b876c6c40d7553bae9402ae3bad95b64af06f964388eecb9b7b1"
 dependencies = [
- "hpke-rs-crypto",
- "libcrux-sha3",
+ "hpke-rs-crypto 0.7.0",
+ "libcrux-sha3 0.0.10",
  "log",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "hpke-rs"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4be42d67c937d00753051516e656707f224cda1263552184de618ee0769a68de"
+dependencies = [
+ "hpke-rs-crypto 0.8.1",
+ "libcrux-sha3 0.0.13",
  "subtle",
  "zeroize",
 ]
@@ -1753,6 +1832,16 @@ name = "hpke-rs-crypto"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2c461da2e0c9c93d875b597f0c78214fb0d2d5c57834b2ef2a2fa057fa20e24"
+dependencies = [
+ "rand 0.10.4",
+ "zeroize",
+]
+
+[[package]]
+name = "hpke-rs-crypto"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3098a45baa7fbe505aff749d1617c7a2ca3adcc3d76a766f531b59746a02b562"
 dependencies = [
  "rand 0.10.4",
  "zeroize",
@@ -2304,7 +2393,16 @@ version = "0.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "66106db376ae249af86911aee048cf73ea1f394d6653026fc988dd22cf2a4ace"
 dependencies = [
- "libcrux-macros",
+ "libcrux-macros 0.0.3",
+]
+
+[[package]]
+name = "libcrux-hacl-rs"
+version = "0.0.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "97ee551d9b8d0819a50b0de481e6a53914d58d1fff89b392f0fd8b878066f463"
+dependencies = [
+ "libcrux-macros 0.0.5",
 ]
 
 [[package]]
@@ -2313,10 +2411,24 @@ version = "0.0.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "500ad9b32c715161b594172ca1fb11503a1c033b393ff4c0c33505ce51c1943c"
 dependencies = [
- "libcrux-hacl-rs",
- "libcrux-macros",
- "libcrux-sha2",
- "libcrux-traits",
+ "libcrux-hacl-rs 0.0.5",
+ "libcrux-macros 0.0.3",
+ "libcrux-sha2 0.0.8",
+ "libcrux-traits 0.0.8",
+]
+
+[[package]]
+name = "libcrux-hmac"
+version = "0.0.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d7f92240b4f18d5cc2ea24fd67c5fda319c02220bccb8ead294b39f1de263944"
+dependencies = [
+ "libcrux-hacl-rs 0.0.8",
+ "libcrux-macros 0.0.5",
+ "libcrux-secrets 0.0.9",
+ "libcrux-sha2 0.0.11",
+ "libcrux-sha3 0.0.13",
+ "libcrux-traits 0.0.11",
 ]
 
 [[package]]
@@ -2330,6 +2442,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "libcrux-intrinsics"
+version = "0.0.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8030d9236ae55f63ae88d52cbe528b36bd654918e9fcbe5fcf357395a410c0ab"
+dependencies = [
+ "core-models",
+ "hax-lib 0.4.2",
+ "libcrux-secrets 0.0.9",
+]
+
+[[package]]
 name = "libcrux-macros"
 version = "0.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2340,17 +2463,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "libcrux-macros"
+version = "0.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "53ad01308a93d9ba66b6b77b596766a6dd1a38a62eecdfc5337bc0d320a13a2e"
+dependencies = [
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "libcrux-ml-kem"
 version = "0.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d8160f7d64fd2716b4fd05cc886a042f8dcda18d9206c0d506e2c67bdf97daa"
 dependencies = [
  "hax-lib 0.3.7",
- "libcrux-intrinsics",
- "libcrux-platform",
- "libcrux-secrets",
- "libcrux-sha3",
- "libcrux-traits",
+ "libcrux-intrinsics 0.0.8",
+ "libcrux-platform 0.0.3",
+ "libcrux-secrets 0.0.6",
+ "libcrux-sha3 0.0.10",
+ "libcrux-traits 0.0.8",
+]
+
+[[package]]
+name = "libcrux-ml-kem"
+version = "0.0.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "39c44bacc9330cc97492ab535ac35edcb65085509e6643a9d17366eaf91f2949"
+dependencies = [
+ "hax-lib 0.4.2",
+ "libcrux-intrinsics 0.0.11",
+ "libcrux-platform 0.0.5",
+ "libcrux-secrets 0.0.9",
+ "libcrux-sha3 0.0.13",
+ "libcrux-traits 0.0.11",
 ]
 
 [[package]]
@@ -2363,13 +2510,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "libcrux-platform"
+version = "0.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b8e5a6facac729a89a4a665a4ed2b007fbe6994d82106deb637d5b4cfdec4e7"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "libcrux-secrets"
 version = "0.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "79054fc9037cb70d6a546cf094cea7d7df06af5e49d230ba24103d27ccc886f1"
 dependencies = [
- "crabgrind",
+ "crabgrind 0.2.6",
  "hax-lib 0.3.7",
+]
+
+[[package]]
+name = "libcrux-secrets"
+version = "0.0.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "620d7c4946a6bca70c07923417489b61a0b81f3cb299614b47ea4dd245b591af"
+dependencies = [
+ "crabgrind 0.4.0",
+ "hax-lib 0.4.2",
 ]
 
 [[package]]
@@ -2378,9 +2544,21 @@ version = "0.0.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "960e46e1be0b77098cc6ce82137864936ecad3a1b9fd4303dd51202ca140dd1e"
 dependencies = [
- "libcrux-hacl-rs",
- "libcrux-macros",
- "libcrux-traits",
+ "libcrux-hacl-rs 0.0.5",
+ "libcrux-macros 0.0.3",
+ "libcrux-traits 0.0.8",
+]
+
+[[package]]
+name = "libcrux-sha2"
+version = "0.0.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e64b97997dc1ce9a094ae81abbfa6c32372a34c3c0cc55528100a618bd801fa"
+dependencies = [
+ "libcrux-hacl-rs 0.0.8",
+ "libcrux-macros 0.0.5",
+ "libcrux-secrets 0.0.9",
+ "libcrux-traits 0.0.11",
 ]
 
 [[package]]
@@ -2390,9 +2568,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c09f5c39afae0528e1f70a3c1e3c6ee649ec1f19dda26fc9b6ea91108fb879ef"
 dependencies = [
  "hax-lib 0.3.7",
- "libcrux-intrinsics",
- "libcrux-platform",
- "libcrux-traits",
+ "libcrux-intrinsics 0.0.8",
+ "libcrux-platform 0.0.3",
+ "libcrux-traits 0.0.8",
+]
+
+[[package]]
+name = "libcrux-sha3"
+version = "0.0.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "820f37a6e9c7ced5eeb3e8b48217ec0a23a950ca0ffadecfa0e55c837af36734"
+dependencies = [
+ "hax-lib 0.4.2",
+ "libcrux-intrinsics 0.0.11",
+ "libcrux-secrets 0.0.9",
+ "libcrux-traits 0.0.11",
 ]
 
 [[package]]
@@ -2401,7 +2591,17 @@ version = "0.0.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3fa7a21e8c2e8baa8b40f0b176740f2ca4baadd79d1b00e48d6b1e363c42085a"
 dependencies = [
- "libcrux-secrets",
+ "libcrux-secrets 0.0.6",
+ "rand 0.10.4",
+]
+
+[[package]]
+name = "libcrux-traits"
+version = "0.0.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "14202d9a914ad4658ebbc78472a761819535f9915d32ff73f65af1d2097067fa"
+dependencies = [
+ "libcrux-secrets 0.0.9",
  "rand 0.10.4",
 ]
 
@@ -2461,7 +2661,7 @@ dependencies = [
 [[package]]
 name = "libsignal-account-keys"
 version = "0.1.0"
-source = "git+https://github.com/signalapp/libsignal?tag=v0.109.3#ed4fb2a9f2d5b531db2bc16ecf047533aad185f1"
+source = "git+https://github.com/signalapp/libsignal?tag=v0.110.0#8e12b1526f34313ca1d5a59dcea355e47caecde8"
 dependencies = [
  "aes 0.9.4",
  "argon2 0.5.3",
@@ -2470,8 +2670,8 @@ dependencies = [
  "displaydoc",
  "hkdf",
  "hmac 0.13.0",
- "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
- "libsignal-protocol 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
+ "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
+ "libsignal-protocol 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
  "partial-default",
  "password-hash",
  "protobuf",
@@ -2508,13 +2708,15 @@ dependencies = [
 [[package]]
 name = "libsignal-core"
 version = "0.1.0"
-source = "git+https://github.com/signalapp/libsignal?tag=v0.109.3#ed4fb2a9f2d5b531db2bc16ecf047533aad185f1"
+source = "git+https://github.com/signalapp/libsignal?tag=v0.110.0#8e12b1526f34313ca1d5a59dcea355e47caecde8"
 dependencies = [
  "curve25519-dalek",
  "derive_more",
  "displaydoc",
- "libsignal-debug 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
+ "http",
+ "libsignal-debug 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
  "log",
+ "percent-encoding",
  "rand 0.9.5",
  "sha2 0.11.3",
  "subtle",
@@ -2535,7 +2737,7 @@ dependencies = [
 [[package]]
 name = "libsignal-debug"
 version = "0.1.0"
-source = "git+https://github.com/signalapp/libsignal?tag=v0.109.3#ed4fb2a9f2d5b531db2bc16ecf047533aad185f1"
+source = "git+https://github.com/signalapp/libsignal?tag=v0.110.0#8e12b1526f34313ca1d5a59dcea355e47caecde8"
 dependencies = [
  "cfg-if",
 ]
@@ -2560,7 +2762,7 @@ dependencies = [
 [[package]]
 name = "libsignal-message-backup"
 version = "0.1.0"
-source = "git+https://github.com/signalapp/libsignal?tag=v0.109.3#ed4fb2a9f2d5b531db2bc16ecf047533aad185f1"
+source = "git+https://github.com/signalapp/libsignal?tag=v0.110.0#8e12b1526f34313ca1d5a59dcea355e47caecde8"
 dependencies = [
  "aes 0.9.4",
  "arrayvec",
@@ -2577,11 +2779,11 @@ dependencies = [
  "hmac 0.13.0",
  "intmap",
  "itertools 0.15.0",
- "libsignal-account-keys 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
- "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
+ "libsignal-account-keys 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
+ "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
  "libsignal-message-backup-macros",
- "libsignal-protocol 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
- "libsignal-svrb 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
+ "libsignal-protocol 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
+ "libsignal-svrb 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
  "log",
  "macro_rules_attribute",
  "mediasan-common",
@@ -2593,23 +2795,23 @@ dependencies = [
  "serde",
  "serde_with",
  "sha2 0.11.3",
- "signal-crypto 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
+ "signal-crypto 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
  "static_assertions",
  "strum 0.28.0",
  "subtle",
  "thiserror 2.0.21",
  "unicode-segmentation",
- "usernames 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
+ "usernames 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
  "uuid",
  "visibility",
- "zkcredential 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
- "zkgroup 0.9.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
+ "zkcredential 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
+ "zkgroup 0.9.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
 ]
 
 [[package]]
 name = "libsignal-message-backup-macros"
 version = "0.1.0"
-source = "git+https://github.com/signalapp/libsignal?tag=v0.109.3#ed4fb2a9f2d5b531db2bc16ecf047533aad185f1"
+source = "git+https://github.com/signalapp/libsignal?tag=v0.110.0#8e12b1526f34313ca1d5a59dcea355e47caecde8"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -2767,7 +2969,7 @@ dependencies = [
  "hmac 0.13.0",
  "indexmap 2.14.2",
  "itertools 0.15.0",
- "libcrux-ml-kem",
+ "libcrux-ml-kem 0.0.10",
  "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.2)",
  "libsignal-debug 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.2)",
  "log",
@@ -2778,7 +2980,7 @@ dependencies = [
  "serde",
  "sha2 0.11.3",
  "signal-crypto 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.2)",
- "spqr",
+ "spqr 1.7.0",
  "subtle",
  "thiserror 2.0.21",
  "uuid",
@@ -2788,7 +2990,7 @@ dependencies = [
 [[package]]
 name = "libsignal-protocol"
 version = "0.1.0"
-source = "git+https://github.com/signalapp/libsignal?tag=v0.109.3#ed4fb2a9f2d5b531db2bc16ecf047533aad185f1"
+source = "git+https://github.com/signalapp/libsignal?tag=v0.110.0#8e12b1526f34313ca1d5a59dcea355e47caecde8"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm-siv",
@@ -2806,9 +3008,9 @@ dependencies = [
  "hmac 0.13.0",
  "indexmap 2.14.2",
  "itertools 0.15.0",
- "libcrux-ml-kem",
- "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
- "libsignal-debug 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
+ "libcrux-ml-kem 0.0.13",
+ "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
+ "libsignal-debug 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
  "log",
  "prost",
  "prost-build",
@@ -2816,8 +3018,8 @@ dependencies = [
  "rayon",
  "serde",
  "sha2 0.11.3",
- "signal-crypto 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
- "spqr",
+ "signal-crypto 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
+ "spqr 1.7.1",
  "subtle",
  "thiserror 2.0.21",
  "uuid",
@@ -2892,7 +3094,7 @@ dependencies = [
 [[package]]
 name = "libsignal-svrb"
 version = "0.1.0"
-source = "git+https://github.com/signalapp/libsignal?tag=v0.109.3#ed4fb2a9f2d5b531db2bc16ecf047533aad185f1"
+source = "git+https://github.com/signalapp/libsignal?tag=v0.110.0#8e12b1526f34313ca1d5a59dcea355e47caecde8"
 dependencies = [
  "aes-gcm-siv",
  "curve25519-dalek",
@@ -3428,7 +3630,7 @@ dependencies = [
 [[package]]
 name = "poksho"
 version = "0.7.0"
-source = "git+https://github.com/signalapp/libsignal?tag=v0.109.3#ed4fb2a9f2d5b531db2bc16ecf047533aad185f1"
+source = "git+https://github.com/signalapp/libsignal?tag=v0.110.0#8e12b1526f34313ca1d5a59dcea355e47caecde8"
 dependencies = [
  "curve25519-dalek",
  "hmac 0.13.0",
@@ -3785,7 +3987,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4085,7 +4287,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4098,7 +4300,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4157,7 +4359,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4459,8 +4661,8 @@ dependencies = [
  "ghash",
  "hkdf",
  "hmac 0.13.0",
- "hpke-rs",
- "hpke-rs-crypto",
+ "hpke-rs 0.7.0",
+ "hpke-rs-crypto 0.7.0",
  "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.2)",
  "libsignal-debug 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.108.2)",
  "rand_chacha",
@@ -4475,7 +4677,7 @@ dependencies = [
 [[package]]
 name = "signal-crypto"
 version = "0.1.0"
-source = "git+https://github.com/signalapp/libsignal?tag=v0.109.3#ed4fb2a9f2d5b531db2bc16ecf047533aad185f1"
+source = "git+https://github.com/signalapp/libsignal?tag=v0.110.0#8e12b1526f34313ca1d5a59dcea355e47caecde8"
 dependencies = [
  "aes 0.9.4",
  "cbc 0.2.1",
@@ -4485,10 +4687,10 @@ dependencies = [
  "ghash",
  "hkdf",
  "hmac 0.13.0",
- "hpke-rs",
- "hpke-rs-crypto",
- "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
- "libsignal-debug 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
+ "hpke-rs 0.8.3",
+ "hpke-rs-crypto 0.8.1",
+ "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
+ "libsignal-debug 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
  "rand_chacha",
  "rand_core 0.9.5",
  "sha1 0.11.0",
@@ -4600,8 +4802,29 @@ dependencies = [
  "cpufeatures 0.3.1",
  "hax-lib 0.5.0",
  "hkdf",
- "libcrux-hmac",
- "libcrux-ml-kem",
+ "libcrux-hmac 0.0.8",
+ "libcrux-ml-kem 0.0.10",
+ "log",
+ "num_enum",
+ "prost",
+ "prost-build",
+ "rand 0.9.5",
+ "rand_core 0.9.5",
+ "sha2 0.11.3",
+ "sorted-vec",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "spqr"
+version = "1.7.1"
+source = "git+https://github.com/signalapp/SparsePostQuantumRatchet.git?tag=v1.7.1#9b848ebbdc8d27571859806d2d55a56206d95dd3"
+dependencies = [
+ "cpufeatures 0.3.1",
+ "hax-lib 0.5.0",
+ "hkdf",
+ "libcrux-hmac 0.0.11",
+ "libcrux-ml-kem 0.0.13",
  "log",
  "num_enum",
  "prost",
@@ -4980,7 +5203,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5540,19 +5763,19 @@ dependencies = [
 [[package]]
 name = "usernames"
 version = "0.1.0"
-source = "git+https://github.com/signalapp/libsignal?tag=v0.109.3#ed4fb2a9f2d5b531db2bc16ecf047533aad185f1"
+source = "git+https://github.com/signalapp/libsignal?tag=v0.110.0#8e12b1526f34313ca1d5a59dcea355e47caecde8"
 dependencies = [
  "curve25519-dalek",
  "displaydoc",
  "hkdf",
  "hmac 0.13.0",
  "log",
- "poksho 0.7.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
+ "poksho 0.7.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
  "prost",
  "prost-build",
  "rand 0.9.5",
  "sha2 0.11.3",
- "signal-crypto 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
+ "signal-crypto 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
  "subtle",
  "thiserror 2.0.21",
 ]
@@ -5802,7 +6025,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5892,15 +6115,6 @@ name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
-dependencies = [
- "windows-targets",
-]
-
-[[package]]
-name = "windows-sys"
-version = "0.59.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
 dependencies = [
  "windows-targets",
 ]
@@ -6148,14 +6362,14 @@ dependencies = [
 [[package]]
 name = "zkcredential"
 version = "0.1.0"
-source = "git+https://github.com/signalapp/libsignal?tag=v0.109.3#ed4fb2a9f2d5b531db2bc16ecf047533aad185f1"
+source = "git+https://github.com/signalapp/libsignal?tag=v0.110.0#8e12b1526f34313ca1d5a59dcea355e47caecde8"
 dependencies = [
  "cfg-if",
  "curve25519-dalek",
  "derive-where",
  "displaydoc",
  "partial-default",
- "poksho 0.7.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
+ "poksho 0.7.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
  "rayon",
  "serde",
  "sha2 0.11.3",
@@ -6197,7 +6411,7 @@ dependencies = [
 [[package]]
 name = "zkgroup"
 version = "0.9.0"
-source = "git+https://github.com/signalapp/libsignal?tag=v0.109.3#ed4fb2a9f2d5b531db2bc16ecf047533aad185f1"
+source = "git+https://github.com/signalapp/libsignal?tag=v0.110.0#8e12b1526f34313ca1d5a59dcea355e47caecde8"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm-siv",
@@ -6209,10 +6423,10 @@ dependencies = [
  "displaydoc",
  "hex",
  "hkdf",
- "libsignal-account-keys 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
- "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
+ "libsignal-account-keys 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
+ "libsignal-core 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
  "partial-default",
- "poksho 0.7.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
+ "poksho 0.7.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
  "rand 0.9.5",
  "rayon",
  "serde",
@@ -6222,7 +6436,7 @@ dependencies = [
  "subtle",
  "thiserror 2.0.21",
  "uuid",
- "zkcredential 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.109.3)",
+ "zkcredential 0.1.0 (git+https://github.com/signalapp/libsignal?tag=v0.110.0)",
 ]
 
 [[package]]
