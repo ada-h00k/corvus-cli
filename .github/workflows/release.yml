@@ -26,10 +26,18 @@ jobs:
             target: aarch64-apple-darwin
             bin: corvus-cli
             asset: corvus-cli-macos-aarch64.tar.gz
-          - os: ubuntu-latest
+          # Both Linux builds use the same Ubuntu release so the x86_64 and
+          # aarch64 binaries share a glibc baseline (ubuntu-latest moved to 26.04).
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             bin: corvus-cli
             asset: corvus-cli-linux-x86_64.tar.gz
+            test: true
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            bin: corvus-cli
+            asset: corvus-cli-linux-aarch64.tar.gz
+            test: false
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             bin: corvus-cli.exe
@@ -37,7 +45,7 @@ jobs:
             # Windows, so libcrypto-3-x64.dll must ship next to the exe.
             asset: corvus-cli-windows-x86_64.zip
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     defaults:
       run:
         # Uniform shell (incl. cp and quoted paths) on all three runners.
@@ -180,19 +188,30 @@ jobs:
       # Tests only on Linux for now; extend the condition to run them on
       # macOS/Windows once those builds are proven green.
       - name: Run tests
-        if: runner.os == 'Linux'
+        if: matrix.test
         run: cargo test
 
       # Advisory check (L3): a known CVE in the dependency tree fails the build. The version
       # is pinned so a new release cannot change the audit's behavior between runs.
       - name: Check dependencies for known advisories
-        if: runner.os == 'Linux'
+        if: matrix.test
         run: |
           cargo install cargo-audit --locked --version '=0.23.0'
           cargo audit
 
       - name: Build release binary
         run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Smoke test binary (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          test -n "$version"
+          output="$(./target/${{ matrix.target }}/release/${{ matrix.bin }} --version)"
+          echo "$output"
+          [[ "$output" == "corvus-cli $version "* ]]
 
       - name: Prepare release asset (Linux, macOS)
         if: runner.os != 'Windows'

@@ -20,9 +20,10 @@ The binary is `target/release/corvus-cli`.
 
 ## Linux binary
 
-Each versioned GitHub release includes a ready-to-use, prebuilt Linux binary. Download it from
-[GitHub Releases](https://github.com/ada-h00k/corvus-cli/releases) and run it without compiling
-from source.
+Each versioned GitHub release includes ready-to-use, prebuilt Linux binaries for x86_64
+(`corvus-cli-linux-x86_64.tar.gz`) and aarch64 (`corvus-cli-linux-aarch64.tar.gz`). Download one
+from [GitHub Releases](https://github.com/ada-h00k/corvus-cli/releases) and run it without
+compiling from source.
 
 ## Arch Linux
 
