@@ -70,8 +70,11 @@ hmac = "0.13"
 sha2 = "0.11"
 
 # Same patches as the presage workspace; [patch] does not propagate from dependencies.
+# libsqlite3-sys is the whisperfish rusqlite sqlcipher-custom-crypto branch with the
+# aarch64 fix from ada-h00k/rusqlite (c_char instead of i8 in the custom crypto
+# callbacks; C char is unsigned on aarch64 Linux).
 [patch.crates-io]
-libsqlite3-sys = { version = "0.36.0", git = "https://github.com/whisperfish/rusqlite", rev = "2a42b3354c9194700d08aa070f70a131a470e7dc" }
+libsqlite3-sys = { version = "0.36.0", git = "https://github.com/ada-h00k/rusqlite", rev = "449bfbb758f111a070f6a1852e6466a713f7da6a" }
 
 # unoptimized ML-KEM can stack-overflow when decrypting PQXDH prekey messages
 [profile.dev.package.libcrux-ml-kem]
