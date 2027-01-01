@@ -7,7 +7,8 @@ pkgdesc='Signal backend for Corvus, compatible with signal-cli JSON-RPC'
 arch=('x86_64')
 url='https://github.com/ada-h00k/corvus-cli'
 license=('AGPL-3.0-only')
-depends=('gcc-libs' 'glibc' 'openssl')
+# libgcc and libstdc++ replace gcc-libs, which Arch split into separate packages.
+depends=('libgcc' 'libstdc++' 'glibc' 'openssl')
 source=('corvus-cli' 'LICENSE' 'README.md')
 noextract=('corvus-cli')
 options=('!debug')
